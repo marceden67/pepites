@@ -237,11 +237,11 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
     <h2>Moteur IA</h2>
     <p class="muted small">Les cartes sont écrites par l'API Gemini de Google : gratuite, sans carte bancaire, indépendante de tes abonnements. La clé reste sur cet appareil.</p>
     <label class="lbl" for="key">Clé API Gemini</label>
-    <div class="row"><input class="input" id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza…"><button class="btn" id="keyShow" type="button">Voir</button></div>
+    <div class="row"><input class="input" id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AQ.Ab…"><button class="btn" id="keyShow" type="button">Voir</button></div>
     <div class="row wrap"><button class="btn primary" id="keyTest" type="button">Enregistrer et tester</button><a class="btn" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Créer une clé</a></div>
     <p class="msg" id="keyMsg" role="status"></p>
     <details class="help"><summary>Obtenir une clé en 2 minutes</summary>
-      <ol class="small"><li>Ouvre aistudio.google.com/apikey et connecte-toi avec ton compte Google.</li><li>Accepte les conditions si on te le demande, puis touche « Create API key ».</li><li>Copie la clé (elle commence souvent par « AIza ») et colle-la ici.</li></ol>
+      <ol class="small"><li>Ouvre aistudio.google.com/apikey et connecte-toi avec ton compte Google.</li><li>Accepte les conditions si on te le demande, puis touche « Create API key ».</li><li>Ouvre la clé et touche l'icône Copier à côté de « Clé API » : la clé entière commence par « AQ. » et fait 53 caractères (la liste n'en montre qu'une partie). Colle-la ici.</li></ol>
     </details>
   </div>
   <div class="box">
@@ -841,9 +841,9 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
   }
   $('#keyShow').onclick = () => { const k = $('#key'); k.type = k.type === 'password' ? 'text' : 'password'; $('#keyShow').textContent = k.type === 'password' ? 'Voir' : 'Masquer'; };
   $('#keyTest').onclick = async () => {
-    const key = $('#key').value.trim();
+    const key = $('#key').value.replace(/\s+/g, '');
     if (!key) { S = await P.setKey(''); setMsg('#keyMsg', 'Clé retirée : mode éco jusqu’à la prochaine clé.', 'warn'); kick(0); return; }
-    if (!/^[A-Za-z0-9_-]{20,}$/.test(key)) { setMsg('#keyMsg', 'Cette clé ne ressemble pas à une clé Google (souvent « AIza… », sans espace).', 'err'); return; }
+    if (!/^[A-Za-z0-9._-]{20,}$/.test(key)) { setMsg('#keyMsg', 'Cette clé ne ressemble pas à une clé Google : elle commence par « AQ. » (ou « AIza » pour les anciennes) et ne contient ni espace ni accent.', 'err'); return; }
     setMsg('#keyMsg', 'Test en cours…');
     S = await P.setKey(key);
     try {

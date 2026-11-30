@@ -5,7 +5,7 @@
 (function (G) {
   'use strict';
 
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.2';
   const LEVELS = ['anecdote', 'simple', 'moyen', 'complexe'];
   const LIGHT_LEVELS = ['anecdote', 'simple', 'moyen'];
   const LABEL = { anecdote: 'Anecdote', simple: 'Simple', moyen: 'Moyen', complexe: 'Complexe', brut: 'Wikipédia brut' };
