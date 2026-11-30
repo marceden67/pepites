@@ -1,0 +1,20 @@
+{
+  "name": "Pépites — cartes de savoir",
+  "short_name": "Pépites",
+  "description": "Un fil infini de cartes de savoir tirées de Wikipédia, réécrites par une IA gratuite.",
+  "lang": "fr",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#120b14",
+  "theme_color": "#120b14",
+  "categories": ["education", "books"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

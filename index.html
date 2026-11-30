@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#120b14">
+<meta name="description" content="Un fil infini de cartes de savoir tirées de Wikipédia, réécrites par une IA gratuite.">
+<title>Pépites</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,640&family=Source+Sans+3:wght@400;600;700&display=swap" media="print" onload="this.media='all'">
+<style>
+/* VOICE   : une soirée à l'opéra — velours profond, or discret, aucune agitation.
+   IDEA    : chaque carte est une page de programme de salle, en plein écran.
+   PICTURE : un aplat à la couleur du thème, le titre en grand, le texte posé.
+   COLOUR  : fond prune-noir, or pour l'accent, une teinte profonde par thème.
+   TYPE    : Fraunces pour les titres, Source Sans 3 pour la lecture. */
+:root{
+  color-scheme:dark;
+  --bg:#120b14;--tabbg:#170f1a;--panel:#1e1521;--panel2:#2a1e2e;--ink:#f3ecf1;--muted:#b4a5b0;--line:#35283a;
+  --accent:#f0b545;--accent-ink:#1f1404;--danger:#ff8a80;--ok:#86e3a8;
+  --lv-anecdote:#c9a4ff;--lv-simple:#7ee2a0;--lv-moyen:#ffb36b;--lv-complexe:#ff7a7a;--lv-brut:#c8cdd4;
+  --tab-h:62px;--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px);
+  --serif:"Fraunces",Georgia,"Times New Roman",serif;--sans:"Source Sans 3",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+@media (prefers-color-scheme:light){
+  :root{color-scheme:light;--bg:#f6f1f4;--tabbg:#fff;--panel:#fff;--panel2:#f1e9ee;--ink:#1d1420;--muted:#665661;--line:#e3d8df;--accent:#9a5d00;--accent-ink:#fff;--danger:#b3261e;--ok:#1d7a45}
+}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--sans);-webkit-tap-highlight-color:transparent;overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:inherit}
+[hidden]{display:none!important}
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.lvd{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--lv);flex:none}
+
+/* vues */
+.view{position:fixed;left:0;right:0;top:0;bottom:calc(var(--tab-h) + var(--sb));overflow-y:auto;overscroll-behavior:contain;display:none}
+.view.on{display:block}
+#v-fil{overflow:hidden}
+.feed{height:100%;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;overflow-anchor:none;scrollbar-width:none}
+.feed::-webkit-scrollbar{display:none}
+
+/* barre du haut */
+.topbar{position:fixed;z-index:6;top:0;left:0;right:0;display:flex;align-items:center;gap:10px;padding:calc(10px + var(--st)) 14px 18px;background:linear-gradient(rgba(10,5,12,.55),rgba(10,5,12,0));pointer-events:none}
+.topbar>*{pointer-events:auto}
+.brand{font:640 21px/1 var(--serif);color:#fff}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(0,0,0,.25)}
+.dot.busy{background:#f0b545;animation:pulse 1.1s ease-in-out infinite}
+.dot.eco{background:#9fb4c7}.dot.off{background:#8a8290}.dot.err{background:#ff8a80}
+@keyframes pulse{50%{opacity:.35}}
+.pill{margin-left:auto;display:inline-flex;align-items:center;gap:6px;min-height:42px;padding:0 12px 0 15px;border-radius:99px;border:1px solid rgba(255,255,255,.28);background:rgba(0,0,0,.32);color:#fff;font:600 14.5px var(--sans);cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.menu{position:fixed;z-index:7;top:calc(60px + var(--st));right:12px;min-width:220px;padding:6px;border-radius:16px;background:var(--panel);border:1px solid var(--line);box-shadow:0 14px 34px rgba(0,0,0,.35)}
+.menu button{display:flex;align-items:center;gap:11px;width:100%;min-height:46px;padding:0 12px;border:0;border-radius:11px;background:none;color:var(--ink);text-align:left;cursor:pointer}
+.menu button[aria-checked=true]{background:var(--panel2);font-weight:700}
+
+/* cartes */
+.card{position:relative;min-height:100%;scroll-snap-align:start;scroll-snap-stop:always;display:flex;flex-direction:column;padding:calc(68px + var(--st)) 22px 8px;color:#fff;background:var(--c,#2a1d30);
+  background:radial-gradient(120% 65% at 0% 0%,color-mix(in oklab,var(--c,#2a1d30) 86%,#fff) 0%,var(--c,#2a1d30) 48%,color-mix(in oklab,var(--c,#2a1d30) 70%,#000) 100%)}
+.card .in{flex:1;width:100%;max-width:640px;margin:0 auto;display:flex;flex-direction:column;justify-content:center;gap:14px;padding-bottom:10px}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;font-size:14px;color:rgba(255,255,255,.82)}
+.lvl{display:inline-flex;align-items:center;gap:7px;padding:5px 11px 5px 9px;border-radius:99px;background:rgba(0,0,0,.3);color:#fff;font:700 13.5px/1 var(--sans);white-space:nowrap}
+.lvl::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--lv)}
+.card h2{margin:2px 0 0;font:600 clamp(27px,7.3vw,38px)/1.08 var(--serif);text-wrap:balance}
+.body p{margin:0 0 .65em;font-size:18.5px;line-height:1.58;color:rgba(255,255,255,.94)}
+.body p:last-child{margin-bottom:0}
+.keep{background:rgba(0,0,0,.24);border-radius:14px;padding:12px 15px;font-size:16.5px;line-height:1.45}
+.keep b{display:block;font:700 13px/1.3 var(--sans);color:#ffd98a;margin-bottom:3px}
+.caution{display:flex;gap:9px;align-items:flex-start;margin:0;font-size:15.5px;line-height:1.45;color:#ffe2b0}
+.caution .ic{width:20px;height:20px;margin-top:2px}
+.src{margin:0;font-size:13.5px;line-height:1.45;color:rgba(255,255,255,.72)}
+.src a{color:#fff;text-underline-offset:3px}
+.actions{position:sticky;bottom:0;z-index:2;margin:0 -22px;padding:20px max(22px,calc((100% - 640px) / 2)) 6px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;
+  background:linear-gradient(to bottom,transparent,color-mix(in oklab,var(--c,#2a1d30) 70%,#000) 42%)}
+.card.long .in{gap:11px}
+.card.long h2{font-size:clamp(24px,6.3vw,32px)}
+.card.long .body p{font-size:17px;line-height:1.52}
+.card.long .keep{font-size:15.5px}
+.act{min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:0;border-radius:14px;background:none;color:#fff;font:600 12px/1.1 var(--sans);cursor:pointer}
+.act:active{background:rgba(255,255,255,.14)}
+.act[aria-pressed=true] .ic{fill:#ff6b8a;stroke:#ff6b8a}
+.act.speaking .ic{stroke:#ffd98a}
+.act:focus-visible,.pill:focus-visible,.btn:focus-visible,.tab:focus-visible,.chip:focus-visible,.it-head:focus-visible,.th-name:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.burst{position:absolute;left:50%;top:42%;width:110px;height:110px;margin:-55px 0 0 -55px;fill:#ff6b8a;stroke:none;pointer-events:none;animation:burst .75s ease-out forwards}
+@keyframes burst{0%{transform:scale(.3);opacity:0}30%{transform:scale(1.08);opacity:.95}100%{transform:scale(1.3);opacity:0}}
+.card.loader,.card.welcome{--c:#2a1d30}
+.card.loader h2,.card.welcome h2{font-size:clamp(26px,6.6vw,34px)}
+.card.loader p,.card.welcome p,.card.welcome li{margin:0;font-size:17.5px;color:rgba(255,255,255,.9)}
+.card.welcome ol{margin:0;padding-left:1.3em;display:grid;gap:8px}
+.spin{width:38px;height:38px;border-radius:50%;border:3px solid rgba(255,255,255,.2);border-top-color:#f0b545;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+
+/* pages */
+.page{max-width:760px;margin:0 auto;padding:calc(18px + var(--st)) 16px 44px}
+.page h1{font:640 34px/1.08 var(--serif);margin:8px 0 6px}
+.page h2{font:640 21px/1.2 var(--serif);margin:0 0 6px}
+.lead{color:var(--muted);margin:0 0 14px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;margin:14px 0}
+.muted{color:var(--muted)}.small{font-size:14.5px}
+.row{display:flex;gap:10px;align-items:center;margin:10px 0}
+.row.wrap{flex-wrap:wrap}
+.input{width:100%;min-height:46px;padding:10px 13px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px}
+textarea.input{min-height:96px;resize:vertical;font:14px/1.45 ui-monospace,Menlo,Consolas,monospace}
+.lbl{display:block;font-weight:700;font-size:15px;margin:14px 0 6px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:600 15.5px var(--sans);text-decoration:none;cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--accent);border-color:transparent;color:var(--accent-ink)}
+.btn.gold-on-card{background:#f0b545;border-color:transparent;color:#1f1404}
+.btn.ghost-on-card{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.3);color:#fff}
+.btn.danger{color:var(--danger)}
+.btn.sm{min-height:40px;padding:0 12px;font-size:14.5px}
+.msg{margin:8px 0 0;font-size:15px}
+.msg.ok{color:var(--ok)}.msg.err{color:var(--danger)}.msg.warn{color:var(--accent)}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:56px;cursor:pointer}
+.switch small{display:block;color:var(--muted);font-size:14px;line-height:1.35}
+.switch input{appearance:none;-webkit-appearance:none;flex:none;width:48px;height:28px;margin:0;border-radius:99px;background:var(--line);position:relative;cursor:pointer;transition:background .2s}
+.switch input::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+.switch input:checked{background:var(--accent)}
+.switch input:checked::after{transform:translateX(20px)}
+.switch input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
+.mixrow{display:grid;grid-template-columns:8em minmax(0,1fr) 5.6em;align-items:center;gap:10px;min-height:46px}
+.mixrow label{display:flex;align-items:center;gap:8px;font-weight:600}
+.mixrow output{text-align:right;color:var(--muted);font-size:14.5px;white-space:nowrap}
+.meter{height:8px;border-radius:99px;background:var(--panel2);overflow:hidden;margin:6px 0 2px}
+.meter i{display:block;height:100%;background:var(--accent);border-radius:99px}
+.qrow{padding:10px 0;border-top:1px solid var(--line)}.qrow:first-child{border-top:0}
+.qhead{display:flex;justify-content:space-between;gap:10px;font-weight:600}.qhead span:last-child{white-space:nowrap;color:var(--muted);font-weight:400}
+.log{max-height:240px;overflow:auto;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font:13px/1.45 ui-monospace,Menlo,Consolas,monospace}
+.log div{padding:2px 0;overflow-wrap:anywhere}.log .warn{color:var(--accent)}.log .error{color:var(--danger)}
+.help summary{display:flex;align-items:center;min-height:44px;font-weight:600;color:var(--accent);cursor:pointer}
+.help ol{margin:4px 0 8px;padding-left:1.3em}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.grid2 label{display:grid;gap:4px}
+.seg{display:inline-flex;gap:4px;padding:4px;margin:6px 0 12px;border-radius:12px;background:var(--panel2)}
+.seg button{min-height:40px;padding:0 14px;border:0;border-radius:9px;background:none;color:var(--muted);font-weight:600;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:8px 0;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 13px;border-radius:99px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;font-size:14.5px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.item{background:var(--panel);border:1px solid var(--line);border-radius:16px;margin:10px 0;overflow:hidden}
+.it-head{display:block;width:100%;padding:13px 15px;border:0;background:none;color:var(--ink);text-align:left;cursor:pointer}
+.it-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13.5px;color:var(--muted)}
+.thd{display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--c)}
+.it-title{display:block;margin-top:4px;font:600 19px/1.25 var(--serif)}
+.it-body{padding:0 15px 14px}
+.it-body p{margin:0 0 .6em;font-size:16.5px}
+.it-keep{margin:8px 0;padding:10px 12px;border-radius:12px;background:var(--panel2);font-size:15.5px}
+.it-keep b{display:block;font-size:12.5px;color:var(--accent)}
+.it-caution{display:flex;gap:8px;color:var(--accent);font-size:15px}
+.it-caution .ic{width:18px;height:18px;margin-top:2px}
+.empty{padding:28px 8px;text-align:center;color:var(--muted)}
+.theme{background:var(--panel);border:1px solid var(--line);border-radius:16px;margin:10px 0;overflow:hidden}
+.th-head{display:flex;align-items:center;gap:8px;padding:6px 14px 6px 6px}
+.th-name{flex:1;display:flex;align-items:center;gap:12px;min-height:56px;padding:0 6px;border:0;background:none;color:var(--ink);text-align:left;cursor:pointer}
+.th-sw{flex:none;width:36px;height:36px;border-radius:10px;background:var(--c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+.th-name b{display:block;font-size:17px;line-height:1.25}
+.th-name small{display:block;font-size:13.5px;color:var(--muted)}
+.th-subs{display:flex;flex-wrap:wrap;gap:8px;padding:2px 14px 14px}
+
+/* onglets, toast, relecture */
+.tabs{position:fixed;z-index:8;left:0;right:0;bottom:0;height:calc(var(--tab-h) + var(--sb));padding-bottom:var(--sb);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--tabbg);border-top:1px solid var(--line)}
+.tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:none;color:var(--muted);font:600 12.5px/1 var(--sans);cursor:pointer}
+.tab[aria-current=page]{color:var(--accent)}
+.toast{position:fixed;z-index:30;left:50%;bottom:calc(var(--tab-h) + var(--sb) + 14px);display:flex;align-items:center;gap:12px;max-width:calc(100% - 28px);padding:11px 14px 11px 16px;border-radius:14px;background:#2b2030;color:#fff;font-size:15.5px;box-shadow:0 10px 30px rgba(0,0,0,.35);transform:translate(-50%,20px);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+.toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.toast button{min-height:38px;padding:0 6px;border:0;background:none;color:#ffd98a;font-weight:700;cursor:pointer;white-space:nowrap}
+.viewer{position:fixed;inset:0;z-index:20;background:#000}
+.viewer .close{position:fixed;z-index:21;top:calc(10px + var(--st));right:12px;width:46px;height:46px;display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.3s-7.6-4.5-9.6-9.2C1 7.7 3.3 4.2 6.8 4.2c2.1 0 3.9 1.2 5.2 3.1 1.3-1.9 3.1-3.1 5.2-3.1 3.5 0 5.8 3.5 4.4 6.9-2 4.7-9.6 9.2-9.6 9.2z"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.5h3.6l4.9-3.9v12.8l-4.9-3.9H4z"/><path d="M15.8 9.2a4.2 4.2 0 0 1 0 5.6M18.3 6.6a8 8 0 0 1 0 10.8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5.5" r="2.4"/><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="18.5" r="2.4"/><path d="M8.2 10.9l7.6-4.2M8.2 13.1l7.6 4.2"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.8l9 16H3z"/><path d="M12 10v4.2M12 17.2v.3"/></symbol>
+  <symbol id="i-feed" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="13.5" rx="2.5"/><path d="M8 20.5h8"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M6.5 3.8h11v16.7l-5.5-3.9-5.5 3.9z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9.5M17.5 7H20M4 17h3M11 17h9"/><circle cx="15.5" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
+</svg>
+
+<header class="topbar" id="topbar">
+  <span class="brand">Pépites</span>
+  <span class="dot" id="dot" role="img" aria-label="État du moteur"></span>
+  <button class="pill" id="levelBtn" type="button" aria-haspopup="menu" aria-expanded="false"><span id="levelLbl">Tous niveaux</span><svg class="ic" style="width:18px;height:18px"><use href="#i-down"/></svg></button>
+</header>
+<div class="menu" id="levelMenu" role="menu" hidden></div>
+
+<section class="view on" id="v-fil" aria-label="Fil de cartes"><div class="feed" id="feed"></div></section>
+
+<section class="view" id="v-reserve" aria-label="Réserve"><div class="page">
+  <h1>Réserve</h1>
+  <div class="seg" role="group" aria-label="Affichage">
+    <button type="button" id="segSaved" aria-pressed="true">Gardées <span id="nSaved"></span></button>
+    <button type="button" id="segHist" aria-pressed="false">Historique</button>
+  </div>
+  <input class="input" id="q" type="search" placeholder="Chercher un mot, un nom, une idée…" autocomplete="off" aria-label="Chercher dans tes cartes">
+  <div class="chips" id="lvChips" role="group" aria-label="Filtrer par niveau"></div>
+  <div class="row"><select class="input" id="thSel" aria-label="Filtrer par thème"></select><button class="btn" id="replayBtn" type="button">Relire</button></div>
+  <div id="list"></div>
+</div></section>
+
+<section class="view" id="v-themes" aria-label="Thèmes"><div class="page">
+  <h1>Thèmes</h1>
+  <p class="lead">Active ce qui t'intéresse ; touche un thème pour choisir ses sous-thèmes. « Plus de ça » et « Moins » sur les cartes ajustent aussi le dosage.</p>
+  <div id="themeList"></div>
+  <div class="box">
+    <h2>Ajouter un thème</h2>
+    <form id="addTheme">
+      <label class="lbl" for="atName">Nom</label>
+      <input class="input" id="atName" maxlength="40" placeholder="Ex. Architecture" required>
+      <label class="lbl" for="atKw">Mots-clés de recherche Wikipédia, séparés par des virgules</label>
+      <input class="input" id="atKw" placeholder="Ex. architecture gothique, Art déco, gratte-ciel">
+      <label class="lbl" for="atSeeds">Articles de départ, un par ligne (facultatif)</label>
+      <textarea class="input" id="atSeeds" rows="3" placeholder="Cathédrale de Chartres&#10;Antoni Gaudí"></textarea>
+      <div class="row"><button class="btn primary" type="submit">Ajouter le thème</button></div>
+    </form>
+  </div>
+</div></section>
+
+<section class="view" id="v-reglages" aria-label="Réglages"><div class="page">
+  <h1>Réglages</h1>
+  <div class="box">
+    <h2>Moteur IA</h2>
+    <p class="muted small">Les cartes sont écrites par l'API Gemini de Google : gratuite, sans carte bancaire, indépendante de tes abonnements. La clé reste sur cet appareil.</p>
+    <label class="lbl" for="key">Clé API Gemini</label>
+    <div class="row"><input class="input" id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza…"><button class="btn" id="keyShow" type="button">Voir</button></div>
+    <div class="row wrap"><button class="btn primary" id="keyTest" type="button">Enregistrer et tester</button><a class="btn" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Créer une clé</a></div>
+    <p class="msg" id="keyMsg" role="status"></p>
+    <details class="help"><summary>Obtenir une clé en 2 minutes</summary>
+      <ol class="small"><li>Ouvre aistudio.google.com/apikey et connecte-toi avec ton compte Google.</li><li>Accepte les conditions si on te le demande, puis touche « Create API key ».</li><li>Copie la clé (elle commence souvent par « AIza ») et colle-la ici.</li></ol>
+    </details>
+  </div>
+  <div class="box">
+    <h2>Quotas du jour</h2>
+    <div id="quota"></div>
+    <p class="muted small" id="resetAt"></p>
+    <details class="help"><summary>Ajuster les limites</summary>
+      <p class="muted small">Recopie ici les chiffres de Google AI Studio (rubrique « Rate limit ») s'ils changent.</p>
+      <div class="grid2">
+        <label class="small">Léger · requêtes/min<input class="input" id="lRpm" type="number" min="1" max="60" inputmode="numeric"></label>
+        <label class="small">Léger · requêtes/jour<input class="input" id="lRpd" type="number" min="1" max="20000" inputmode="numeric"></label>
+        <label class="small">Fort · requêtes/min<input class="input" id="sRpm" type="number" min="1" max="60" inputmode="numeric"></label>
+        <label class="small">Fort · requêtes/jour<input class="input" id="sRpd" type="number" min="1" max="20000" inputmode="numeric"></label>
+      </div>
+    </details>
+  </div>
+  <div class="box">
+    <h2>Modèles</h2>
+    <label class="lbl" for="mLight">Anecdotes, simples, moyennes</label><select class="input" id="mLight"></select>
+    <label class="lbl" for="mStrong">Complexes</label><select class="input" id="mStrong"></select>
+    <label class="lbl" for="cFallback">Quand le quota des complexes est épuisé</label>
+    <select class="input" id="cFallback"><option value="wait">Attendre le lendemain (meilleure qualité)</option><option value="light">Les faire écrire par le modèle léger</option></select>
+  </div>
+  <div class="box">
+    <h2>Mélange des niveaux</h2>
+    <div id="mix"></div>
+  </div>
+  <div class="box">
+    <h2>Fonctionnement</h2>
+    <label class="switch"><span>Mode éco<small>Aucune IA : extraits Wikipédia bruts, illimités.</small></span><input type="checkbox" id="eco"></label>
+    <label class="switch"><span>Sources en anglais si besoin<small>Si l'article français est trop court, l'IA lit la version anglaise et écrit en français.</small></span><input type="checkbox" id="enFb"></label>
+    <label class="switch"><span>Remplir la réserve en arrière-plan<small>Quand Chrome l'autorise (appli installée), quelques cartes se préparent même appli fermée.</small></span><input type="checkbox" id="bgFill"></label>
+    <div class="mixrow"><label for="buffer">Réserve d'avance</label><input type="range" id="buffer" min="8" max="40" step="2"><output id="bufferOut"></output></div>
+  </div>
+  <div class="box">
+    <h2>Données</h2>
+    <div class="row wrap"><button class="btn" id="expSaved" type="button">Exporter mes gardées</button><button class="btn" id="expAll" type="button">Tout exporter</button></div>
+    <label class="lbl" for="impFile">Importer des cartes (sauvegarde, Qwen, Gemini…)</label>
+    <input class="input" id="impFile" type="file" accept=".json,application/json,text/plain">
+    <textarea class="input" id="impText" rows="4" aria-label="Cartes à importer" placeholder='[{"niveau":"simple","titre":"…","texte":"…","a_retenir":"…"}]' style="margin-top:10px"></textarea>
+    <div class="row wrap"><button class="btn" id="impBtn" type="button">Importer le texte collé</button><button class="btn" id="copyPrompt" type="button">Copier les consignes pour une IA</button></div>
+    <p class="msg" id="impMsg" role="status"></p>
+  </div>
+  <div class="box">
+    <h2>Journal</h2>
+    <div class="log" id="log"></div>
+    <div class="row wrap"><button class="btn" id="copyLog" type="button">Copier le journal</button><button class="btn" id="installBtn" type="button" hidden>Installer l'appli</button><button class="btn danger" id="wipe" type="button">Tout effacer</button></div>
+  </div>
+  <p class="muted small" id="about"></p>
+</div></section>
+
+<nav class="tabs" aria-label="Navigation">
+  <button class="tab" type="button" data-go="fil"><svg class="ic"><use href="#i-feed"/></svg>Fil</button>
+  <button class="tab" type="button" data-go="reserve"><svg class="ic"><use href="#i-book"/></svg>Réserve</button>
+  <button class="tab" type="button" data-go="themes"><svg class="ic"><use href="#i-grid"/></svg>Thèmes</button>
+  <button class="tab" type="button" data-go="reglages"><svg class="ic"><use href="#i-sliders"/></svg>Réglages</button>
+</nav>
+
+<div class="viewer" id="viewer" hidden><button class="close" id="viewerClose" type="button" aria-label="Fermer"><svg class="ic"><use href="#i-x"/></svg></button><div class="feed" id="vfeed"></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastBtn" type="button" hidden></button></div>
+
+<script src="themes.js"></script>
+<script src="engine.js"></script>
+<script>
+{
+  'use strict';
+  const P = self.Pepites;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const cssId = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/[^\w-]/g, ''));
+  const LV = P.LABEL;
+  const LEVEL_OPTS = [['', 'Tous niveaux'], ['anecdote', 'Anecdotes'], ['simple', 'Simples'], ['moyen', 'Moyennes'], ['complexe', 'Complexes']];
+  const MIX_WORDS = ['Jamais', 'Peu', 'Normal', 'Beaucoup'];
+  const feed = $('#feed');
+  let S = null;
+  const cache = new Map();
+  const shown = new Set();
+  let lastTheme = '', filling = false, fillAgain = false, loaderEl = null, loaderVisible = false;
+  let engineStatus = P.status();
+  let deferredInstall = null;
+
+  const themes = () => P.allThemes(S);
+  function themeOf(c) {
+    const id = typeof c === 'string' ? c : c.theme;
+    return themes().find((t) => t.id === id) || { id, name: (c && c.themeName) || 'Importé', color: '#3a3340', subs: [] };
+  }
+  function subName(c) { const s = (themeOf(c).subs || []).find((x) => x.id === c.sub); return s ? s.name : ''; }
+  function topicName(c) { return subName(c) || themeOf(c).name; }
+
+  // ------------------------------------------------------------ toast
+  let toastT = 0;
+  function toast(msg, action) {
+    const el = $('#toast'), b = $('#toastBtn');
+    $('#toastMsg').textContent = msg;
+    if (action) { b.hidden = false; b.textContent = action.label; b.onclick = () => { el.classList.remove('on'); action.fn(); }; } else b.hidden = true;
+    el.classList.add('on');
+    clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), action ? 8000 : 3200);
+  }
+
+  // ------------------------------------------------------------ navigation
+  const ROUTES = { fil: 'v-fil', reserve: 'v-reserve', themes: 'v-themes', reglages: 'v-reglages' };
+  function current() { const h = (location.hash || '#fil').slice(1); return ROUTES[h] ? h : 'fil'; }
+  function route() {
+    const h = current();
+    Object.keys(ROUTES).forEach((k) => $('#' + ROUTES[k]).classList.toggle('on', k === h));
+    $$('.tab').forEach((b) => b.setAttribute('aria-current', b.dataset.go === h ? 'page' : 'false'));
+    $('#topbar').hidden = h !== 'fil';
+    closeMenu();
+    if (h === 'reserve') renderSaved();
+    if (h === 'themes') renderThemes();
+    if (h === 'reglages') renderSettings();
+  }
+  $$('.tab').forEach((b) => b.addEventListener('click', () => {
+    const go = '#' + b.dataset.go;
+    if (current() === b.dataset.go) route(); else location.hash = go;
+  }));
+  window.addEventListener('hashchange', route);
+
+  // ------------------------------------------------------------ rendu d'une carte
+  function originLine(c) {
+    if (c.origin === 'brut') return 'Extrait Wikipédia';
+    if (c.origin === 'import') return 'Importée' + (c.model ? ' · ' + esc(P.modelName(c.model) || c.model) : '');
+    return 'IA · ' + esc(P.modelName(c.model) || 'Gemini') + ' · d’après Wikipédia';
+  }
+  function srcLink(c) {
+    const s = c.src || {};
+    if (!s.title && !s.url) return '';
+    const label = esc(s.title || 'source') + (s.lang === 'en' ? ' (en anglais)' : '');
+    return /^https:\/\//.test(s.url || '') ? '<a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + label + '</a>' : label;
+  }
+  function actBtn(act, icon, label, pressed) {
+    return '<button class="act" type="button" data-act="' + act + '"' + (act === 'save' ? ' aria-pressed="' + (pressed ? 'true' : 'false') + '"' : '') +
+      '><svg class="ic"><use href="#' + icon + '"/></svg><span>' + label + '</span></button>';
+  }
+  function cardEl(c) {
+    const t = themeOf(c), sn = subName(c), src = srcLink(c);
+    const el = document.createElement('article');
+    el.className = 'card' + (String(c.text || '').length + String(c.keep || '').length + String(c.caution || '').length > 700 ? ' long' : ''); el.dataset.id = c.id;
+    el.style.setProperty('--c', t.color || '#3a3340');
+    const paras = String(c.text || '').split(/\n{2,}/).map((p) => '<p>' + esc(p) + '</p>').join('');
+    el.innerHTML =
+      '<div class="in">' +
+        '<div class="meta"><span class="lvl" style="--lv:var(--lv-' + esc(c.level) + ')">' + esc(LV[c.level] || c.level) + '</span><span>' + esc(t.name) + (sn ? ' · ' + esc(sn) : '') + '</span></div>' +
+        '<h2>' + esc(c.title) + '</h2>' +
+        '<div class="body">' + paras + '</div>' +
+        (c.keep ? '<div class="keep"><b>À retenir</b>' + esc(c.keep) + '</div>' : '') +
+        (c.caution ? '<p class="caution"><svg class="ic"><use href="#i-warn"/></svg><span>' + esc(c.caution) + '</span></p>' : '') +
+        '<p class="src">' + originLine(c) + (src ? ' · ' + src : '') + '</p>' +
+      '</div>' +
+      '<div class="actions">' +
+        actBtn('save', 'i-heart', c.saved ? 'Gardée' : 'Garder', c.saved) + actBtn('speak', 'i-volume', 'Écouter') +
+        actBtn('more', 'i-plus', 'Plus de ça') + actBtn('less', 'i-minus', 'Moins') + actBtn('share', 'i-share', 'Partager') +
+      '</div>';
+    return el;
+  }
+
+  // ------------------------------------------------------------ fil
+  function pickWeighted(items, wf) {
+    let tot = 0; const ws = items.map((x) => { const v = Math.max(0, wf(x)); tot += v; return v; });
+    let r = Math.random() * tot;
+    for (let i = 0; i < items.length; i++) { r -= ws[i]; if (r <= 0) return items[i]; }
+    return items[items.length - 1];
+  }
+  async function pickNext(n) {
+    const pool = (await P.cards.unread()).filter((c) => !shown.has(c.id));
+    const focus = S.focus || '';
+    let ai = pool.filter((c) => c.level !== 'brut' && (!focus || c.level === focus));
+    const st = engineStatus || {};
+    const aiDown = !S.apiKey || S.eco || ['eco', 'eco-quota', 'offline', 'fatal', 'error'].indexOf(st.state) >= 0 || (st.state === 'idle' && st.reason === 'light-wait');
+    const brut = focus || !aiDown ? [] : pool.filter((c) => c.level === 'brut');
+    const out = []; let last = lastTheme;
+    while (out.length < n && (ai.length || brut.length)) {
+      let c;
+      if (ai.length) {
+        const lv = pickWeighted(Array.from(new Set(ai.map((x) => x.level))), (l) => (+S.mix[l] || 0) + 0.05);
+        const cands = ai.filter((x) => x.level === lv);
+        c = cands.find((x) => x.theme !== last) || cands[0];
+        ai = ai.filter((x) => x !== c);
+      } else {
+        c = brut.find((x) => x.theme !== last) || brut[0];
+        brut.splice(brut.indexOf(c), 1);
+      }
+      out.push(c); last = c.theme;
+    }
+    return out;
+  }
+  async function fillFeed(n) {
+    if (filling) { fillAgain = true; return; }
+    filling = true;
+    try {
+      const next = await pickNext(n || 5);
+      for (const c of next) {
+        cache.set(c.id, c); shown.add(c.id); lastTheme = c.theme;
+        const el = cardEl(c);
+        if (loaderEl && loaderVisible) { loaderIO.unobserve(loaderEl); loaderEl.replaceWith(el); loaderEl = null; loaderVisible = false; }
+        else if (loaderEl) feed.insertBefore(el, loaderEl);
+        else feed.appendChild(el);
+        io.observe(el);
+      }
+      ensureLoader();
+    } finally {
+      filling = false;
+      if (fillAgain) { fillAgain = false; setTimeout(() => fillFeed(4), 60); }
+    }
+  }
+  function resetFeed() {
+    $$('.card[data-id]', feed).forEach((el) => { io.unobserve(el); el.remove(); });
+    if (loaderEl) { loaderIO.unobserve(loaderEl); loaderEl.remove(); }
+    shown.clear(); loaderEl = null; loaderVisible = false; lastTheme = '';
+    feed.scrollTop = 0;
+    fillFeed(6);
+  }
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const el = e.target;
+      if (e.isIntersecting && e.intersectionRatio >= 0.6) {
+        markPassed(el);
+        if (!el._t0) { el._t0 = Date.now(); el._st = setTimeout(() => seen(el), 1200); }
+        const all = $$('.card[data-id]', feed);
+        if (all.length - all.indexOf(el) <= 4) fillFeed(4);
+      } else if (el._t0) {
+        clearTimeout(el._st);
+        const dwell = Date.now() - el._t0; el._t0 = 0;
+        if (dwell > 15000) { const c = cache.get(el.dataset.id); if (c) P.nudge(c, 0.05); }
+      }
+    }
+  }, { root: feed, threshold: [0, 0.6] });
+  const loaderIO = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      loaderVisible = e.isIntersecting && e.intersectionRatio >= 0.5;
+      if (loaderVisible) { markPassed(e.target); fillFeed(4); kick(0); }
+    }
+  }, { root: feed, threshold: [0, 0.5] });
+  function markPassed(el) {
+    for (let p = el.previousElementSibling; p; p = p.previousElementSibling) if (p.dataset && p.dataset.id && !p.classList.contains('seen')) seen(p);
+  }
+  async function seen(el) {
+    if (el.classList.contains('seen')) return;
+    el.classList.add('seen'); clearTimeout(el._st);
+    const id = el.dataset.id;
+    await P.cards.markSeen(id);
+    const c = cache.get(id); if (c) c.status = 'seen';
+    kick(500);
+  }
+
+  // ------------------------------------------------------------ chargeur, état du moteur
+  function ensureLoader() {
+    if (!loaderEl) { loaderEl = document.createElement('article'); loaderEl.className = 'card loader'; feed.appendChild(loaderEl); loaderIO.observe(loaderEl); }
+    renderLoader();
+  }
+  function loaderInfo(st) {
+    const until = st.until ? P.fmtTime(st.until) : '';
+    switch (st.state) {
+      case 'gen': return { spin: true, title: 'Écriture de nouvelles cartes…', text: P.modelName(st.model) + ' lit « ' + st.title + ' » (' + st.theme + (st.sub ? ' › ' + st.sub : '') + ').' };
+      case 'search': return { spin: true, title: 'Recherche d’un article…', text: 'Dans tes thèmes, sur Wikipédia.' };
+      case 'wait': return { spin: true, title: 'Petite pause…', text: 'Rythme gratuit de Google respecté : reprise dans ' + Math.max(1, Math.round((st.ms || 0) / 1000)) + ' s.' };
+      case 'eco': return { spin: true, title: 'Mode éco', text: 'Extraits Wikipédia bruts, sans IA.' };
+      case 'eco-quota': return { spin: true, title: 'Quota IA du jour atteint', text: 'Extraits Wikipédia bruts en attendant' + (until ? ' le retour de l’IA vers ' + until : '') + '.' };
+      case 'offline': return { title: 'Hors ligne', text: 'Les nouvelles cartes arriveront au retour du réseau. Tes cartes gardées restent dans la Réserve.', btns: [['retry', 'Réessayer']] };
+      case 'fatal': return { title: st.kind === 'region' ? 'Google refuse l’accès depuis ici' : 'Google refuse la clé API', text: st.message || '', btns: [['settings', 'Ouvrir les réglages'], ['eco', 'Passer en mode éco']] };
+      case 'error': return { title: 'Petit problème', text: st.message || '', btns: [['retry', 'Réessayer'], ['log', 'Voir le journal']] };
+      case 'idle':
+        if (st.reason === 'strong-wait') return { title: 'Plus de cartes complexes pour aujourd’hui', text: 'Le quota gratuit du modèle fort est épuisé' + (until ? ' : retour vers ' + until : '') + '.', btns: [['all', 'Voir tous les niveaux']] };
+        if (st.reason === 'light-wait') return { title: 'Quota IA du jour atteint', text: until ? 'Retour vers ' + until + '.' : '', btns: [['eco', 'Passer en mode éco']] };
+        if (st.reason === 'nomix') return { title: 'Aucun niveau choisi', text: 'Tous les niveaux sont sur « Jamais » dans les réglages.', btns: [['settings', 'Ouvrir les réglages']] };
+        if (st.reason === 'nothemes') return { title: 'Aucun thème actif', text: 'Choisis au moins un thème.', btns: [['themes', 'Choisir des thèmes']] };
+        return { spin: true, title: 'Prochaines cartes en préparation…', text: '' };
+      default: return { spin: true, title: 'Préparation…', text: '' };
+    }
+  }
+  function renderLoader() {
+    if (!loaderEl) return;
+    const i = loaderInfo(engineStatus);
+    loaderEl.innerHTML = '<div class="in">' + (i.spin ? '<div class="spin" aria-hidden="true"></div>' : '') +
+      '<h2>' + esc(i.title) + '</h2>' + (i.text ? '<p>' + esc(i.text) + '</p>' : '') +
+      (i.btns ? '<div class="cta">' + i.btns.map((b, k) => '<button class="btn ' + (k ? 'ghost-on-card' : 'gold-on-card') + '" type="button" data-cta="' + b[0] + '">' + esc(b[1]) + '</button>').join('') + '</div>' : '') +
+      '</div>';
+  }
+  function renderDot() {
+    const d = $('#dot'), s = engineStatus.state;
+    d.className = 'dot ' + ({ gen: 'busy', search: 'busy', wait: 'busy', eco: 'eco', 'eco-quota': 'eco', offline: 'off', fatal: 'err', error: 'err' }[s] || '');
+    const label = 'Moteur : ' + loaderInfo(engineStatus).title;
+    d.setAttribute('aria-label', label); d.title = label;
+  }
+  let kickT = 0;
+  function kick(delay) {
+    clearTimeout(kickT);
+    kickT = setTimeout(async () => {
+      if (document.hidden) return;
+      const r = await P.refill();
+      if (r !== 'busy') fillFeed(3);
+    }, delay == null ? 300 : delay);
+  }
+  P.on('status', (st) => { engineStatus = st; renderDot(); renderLoader(); if (current() === 'reglages' && st.state !== 'gen') renderQuotaSoon(); });
+  P.on('cards', () => { fillFeed(4); if (current() === 'reserve' && resMode === 'history') renderSaved(); });
+  let logT = 0;
+  P.on('log', () => { if (current() === 'reglages') { clearTimeout(logT); logT = setTimeout(renderLog, 400); } });
+
+  // ------------------------------------------------------------ accueil
+  async function maybeWelcome() {
+    if (S.apiKey || (await P.kvGet('welcomeDone'))) return;
+    const el = document.createElement('article');
+    el.className = 'card welcome';
+    el.innerHTML = '<div class="in"><div class="meta"><span class="lvl" style="--lv:#f0b545">Bienvenue</span></div>' +
+      '<h2>Un fil infini de pépites de savoir</h2>' +
+      '<p>Wikipédia fournit la matière ; une IA gratuite de Google la réécrit en cartes de quatre niveaux : anecdote, simple, moyen, complexe.</p>' +
+      '<ol><li>Crée une clé API gratuite sur aistudio.google.com/apikey (2 min, compte Google).</li><li>Colle-la dans Réglages, puis « Enregistrer et tester ».</li></ol>' +
+      '<p>En attendant, le fil tourne en mode éco : des extraits Wikipédia bruts. Glisse vers le haut pour voir la suite.</p>' +
+      '<div class="cta"><button class="btn gold-on-card" type="button" data-cta="settings">Ajouter ma clé</button><button class="btn ghost-on-card" type="button" data-cta="dismiss">Continuer</button></div></div>';
+    feed.prepend(el);
+  }
+
+  // ------------------------------------------------------------ actions
+  async function onCta(what, btn) {
+    if (what === 'settings') location.hash = '#reglages';
+    else if (what === 'themes') location.hash = '#themes';
+    else if (what === 'log') { location.hash = '#reglages'; setTimeout(() => $('#log').scrollIntoView({ block: 'center' }), 200); }
+    else if (what === 'retry') { await P.kvSet('fatal', null); kick(0); }
+    else if (what === 'eco') { S = await P.saveSettings({ eco: true }); toast('Mode éco activé'); kick(0); }
+    else if (what === 'all') setFocus('');
+    else if (what === 'dismiss') { await P.kvSet('welcomeDone', true); const card = btn.closest('.card'); const next = card && card.nextElementSibling; if (next) next.scrollIntoView({ behavior: 'smooth' }); }
+  }
+  function burst(host) {
+    if (!host.classList.contains('card')) return;
+    host.insertAdjacentHTML('beforeend', '<svg class="burst ic" aria-hidden="true"><use href="#i-heart"/></svg>');
+    const b = host.querySelector('.burst:last-of-type'); setTimeout(() => b && b.remove(), 800);
+  }
+  async function toggleSave(c, host) {
+    const on = !c.saved;
+    const upd = await P.cards.setSaved(c.id, on);
+    if (upd) { Object.assign(c, upd); cache.set(c.id, c); }
+    $$('[data-id="' + cssId(c.id) + '"] [data-act="save"]').forEach((b) => {
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      const lbl = b.closest('.item') ? (on ? 'Retirer' : 'Garder') : (on ? 'Gardée' : 'Garder');
+      (b.querySelector('span') || b).textContent = lbl;
+    });
+    if (on) { burst(host); P.nudge(c, 0.25); P.rabbitFrom(c); toast('Gardée dans ta réserve'); } else toast('Retirée de la réserve');
+    if (current() === 'reserve') renderSavedCount();
+  }
+  let speakingId = null;
+  function speak(c) {
+    const synth = window.speechSynthesis;
+    if (!synth) { toast('Lecture à voix haute indisponible sur ce navigateur'); return; }
+    synth.cancel();
+    if (speakingId === c.id) { speakingId = null; markSpeaking(); return; }
+    const parts = [c.title + '.'].concat(String(c.text).split(/\n{2,}/), c.keep ? ['À retenir : ' + c.keep] : []);
+    const voices = synth.getVoices();
+    const v = voices.find((x) => /^fr[-_]FR/i.test(x.lang) && /google/i.test(x.name)) || voices.find((x) => /^fr[-_]FR/i.test(x.lang)) || voices.find((x) => /^fr/i.test(x.lang));
+    parts.forEach((t, i) => {
+      const u = new SpeechSynthesisUtterance(t);
+      u.lang = 'fr-FR'; if (v) u.voice = v; u.rate = 1.02;
+      if (i === parts.length - 1) u.onend = u.onerror = () => { if (speakingId === c.id) { speakingId = null; markSpeaking(); } };
+      synth.speak(u);
+    });
+    speakingId = c.id; markSpeaking();
+  }
+  function markSpeaking() {
+    $$('[data-act="speak"]').forEach((b) => {
+      const host = b.closest('[data-id]'); const on = !!host && host.dataset.id === speakingId;
+      b.classList.toggle('speaking', on);
+      (b.querySelector('span') || b).textContent = on ? 'Stop' : 'Écouter';
+    });
+  }
+  async function share(c) {
+    const text = c.title + '\n\n' + c.text + (c.keep ? '\n\nÀ retenir : ' + c.keep : '') + (c.src && c.src.url ? '\n\nSource : ' + c.src.url : '');
+    if (navigator.share) { try { await navigator.share({ title: c.title, text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    copy(text, 'Carte copiée');
+  }
+  async function copy(text, okMsg) {
+    try { await navigator.clipboard.writeText(text); toast(okMsg || 'Copié'); } catch (e) { toast('Copie impossible ici'); }
+  }
+  function goNext(host) { const n = host && host.nextElementSibling; if (n) n.scrollIntoView({ behavior: 'smooth' }); }
+  document.addEventListener('click', async (ev) => {
+    const cta = ev.target.closest('[data-cta]');
+    if (cta) { onCta(cta.dataset.cta, cta); return; }
+    const b = ev.target.closest('[data-act]'); if (!b) return;
+    const host = b.closest('[data-id]'); if (!host) return;
+    const id = host.dataset.id;
+    const c = cache.get(id) || await P.cards.get(id); if (!c) return;
+    cache.set(id, c);
+    const act = b.dataset.act;
+    if (act === 'save') toggleSave(c, host);
+    else if (act === 'speak') speak(c);
+    else if (act === 'share') share(c);
+    else if (act === 'more') { await P.nudge(c, 0.35); P.rabbitFrom(c); toast('Plus de « ' + topicName(c) + ' » à venir'); }
+    else if (act === 'less') { await P.nudge(c, -0.35); toast('Moins de « ' + topicName(c) + ' »'); if (host.classList.contains('card')) goNext(host); }
+  });
+  document.addEventListener('dblclick', (ev) => {
+    const host = ev.target.closest('.card[data-id]');
+    if (!host || ev.target.closest('button,a')) return;
+    const c = cache.get(host.dataset.id);
+    if (c && !c.saved) toggleSave(c, host);
+  });
+
+  // ------------------------------------------------------------ filtre de niveau
+  function openMenu() {
+    const m = $('#levelMenu');
+    m.innerHTML = LEVEL_OPTS.map((o) => '<button type="button" role="menuitemradio" aria-checked="' + ((S.focus || '') === o[0]) + '" data-focus="' + o[0] + '">' +
+      '<span class="lvd" style="--lv:' + (o[0] ? 'var(--lv-' + o[0] + ')' : 'conic-gradient(var(--lv-anecdote),var(--lv-simple),var(--lv-moyen),var(--lv-complexe),var(--lv-anecdote))') + '"></span>' + esc(o[1]) + '</button>').join('');
+    m.hidden = false; $('#levelBtn').setAttribute('aria-expanded', 'true');
+  }
+  function closeMenu() { $('#levelMenu').hidden = true; $('#levelBtn').setAttribute('aria-expanded', 'false'); }
+  $('#levelBtn').addEventListener('click', (e) => { e.stopPropagation(); if ($('#levelMenu').hidden) openMenu(); else closeMenu(); });
+  $('#levelMenu').addEventListener('click', (e) => { const b = e.target.closest('[data-focus]'); if (b) { closeMenu(); setFocus(b.dataset.focus); } });
+  document.addEventListener('click', (e) => { if (!e.target.closest('#levelMenu,#levelBtn')) closeMenu(); });
+  function levelLabel() { $('#levelLbl').textContent = (LEVEL_OPTS.find((o) => o[0] === (S.focus || '')) || LEVEL_OPTS[0])[1]; }
+  async function setFocus(f) {
+    S = await P.saveSettings({ focus: f });
+    levelLabel(); resetFeed(); kick(0);
+  }
+
+  // ------------------------------------------------------------ réserve
+  let resMode = 'saved', resLevel = '', resTheme = '';
+  async function renderSavedCount() { $('#nSaved').textContent = '(' + (await P.cards.saved()).length + ')'; }
+  async function filteredList() {
+    const list = resMode === 'saved' ? await P.cards.saved() : await P.cards.history(600);
+    const q = P.norm($('#q').value);
+    return list.filter((c) => (!resLevel || c.level === resLevel) && (!resTheme || c.theme === resTheme) &&
+      (!q || P.norm(c.title + ' ' + c.text + ' ' + (c.keep || '') + ' ' + ((c.src && c.src.title) || '')).indexOf(q) >= 0));
+  }
+  function itemHTML(c) {
+    const t = themeOf(c);
+    return '<div class="item" data-id="' + esc(c.id) + '" style="--c:' + esc(t.color) + '">' +
+      '<button class="it-head" type="button" aria-expanded="false"><span class="it-meta"><span class="thd"></span>' + esc(t.name) +
+      ' · <span class="lvd" style="--lv:var(--lv-' + esc(c.level) + ')"></span>' + esc(LV[c.level] || c.level) + '</span>' +
+      '<span class="it-title">' + esc(c.title) + '</span></button><div class="it-body" hidden></div></div>';
+  }
+  function itemBody(c) {
+    const src = srcLink(c);
+    return String(c.text).split(/\n{2,}/).map((p) => '<p>' + esc(p) + '</p>').join('') +
+      (c.keep ? '<div class="it-keep"><b>À retenir</b>' + esc(c.keep) + '</div>' : '') +
+      (c.caution ? '<p class="it-caution"><svg class="ic"><use href="#i-warn"/></svg><span>' + esc(c.caution) + '</span></p>' : '') +
+      '<p class="small muted">' + originLine(c) + (src ? ' · ' + src : '') + '</p>' +
+      '<div class="row wrap"><button class="btn sm" type="button" data-act="save" aria-pressed="' + (c.saved ? 'true' : 'false') + '">' + (c.saved ? 'Retirer' : 'Garder') + '</button>' +
+      '<button class="btn sm" type="button" data-act="speak">Écouter</button><button class="btn sm" type="button" data-act="share">Partager</button></div>';
+  }
+  async function renderSaved() {
+    $('#segSaved').setAttribute('aria-pressed', resMode === 'saved'); $('#segHist').setAttribute('aria-pressed', resMode === 'history');
+    $('#lvChips').innerHTML = [['', 'Tous']].concat(P.LEVELS.map((l) => [l, LV[l]]), [['brut', 'Brut']]).map((o) =>
+      '<button class="chip" type="button" data-lv="' + o[0] + '" aria-pressed="' + (resLevel === o[0]) + '">' + (o[0] ? '<span class="lvd" style="--lv:var(--lv-' + o[0] + ')"></span>' : '') + esc(o[1]) + '</button>').join('');
+    const th = themes();
+    $('#thSel').innerHTML = '<option value="">Tous les thèmes</option>' + th.map((t) => '<option value="' + esc(t.id) + '"' + (resTheme === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '<option value="import"' + (resTheme === 'import' ? ' selected' : '') + '>Importées</option>';
+    renderSavedCount();
+    const list = await filteredList();
+    list.forEach((c) => cache.set(c.id, c));
+    $('#list').innerHTML = list.length ? list.slice(0, 400).map(itemHTML).join('') :
+      '<p class="empty">' + (resMode === 'saved' ? 'Rien de gardé ici pour l’instant. Touche le cœur d’une carte (ou double-tape-la) pour la garder.' : 'Aucune carte lue ne correspond.') + '</p>';
+  }
+  $('#segSaved').onclick = () => { resMode = 'saved'; renderSaved(); };
+  $('#segHist').onclick = () => { resMode = 'history'; renderSaved(); };
+  let qT = 0; $('#q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(renderSaved, 200); });
+  $('#lvChips').addEventListener('click', (e) => { const b = e.target.closest('[data-lv]'); if (b) { resLevel = b.dataset.lv; renderSaved(); } });
+  $('#thSel').addEventListener('change', (e) => { resTheme = e.target.value; renderSaved(); });
+  $('#list').addEventListener('click', (e) => {
+    const h = e.target.closest('.it-head'); if (!h) return;
+    const item = h.closest('.item'); const body = item.querySelector('.it-body'); const c = cache.get(item.dataset.id);
+    const open = body.hidden;
+    if (open && c) body.innerHTML = itemBody(c);
+    body.hidden = !open; h.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  $('#replayBtn').onclick = async () => {
+    const list = (await filteredList()).sort(() => Math.random() - 0.5).slice(0, 200);
+    if (!list.length) { toast('Rien à relire avec ces filtres'); return; }
+    const f = $('#vfeed'); f.innerHTML = '';
+    list.forEach((c) => { cache.set(c.id, c); f.appendChild(cardEl(c)); });
+    $('#viewer').hidden = false; f.scrollTop = 0;
+  };
+  $('#viewerClose').onclick = () => { $('#viewer').hidden = true; $('#vfeed').innerHTML = ''; if (window.speechSynthesis) speechSynthesis.cancel(); speakingId = null; renderSaved(); };
+
+  // ------------------------------------------------------------ thèmes
+  async function renderThemes() {
+    const W = await P.getWeights();
+    const off = new Set(S.themesOff || []), offSub = new Set(S.subsOff || []);
+    const kept = {}; (await P.cards.saved()).forEach((c) => { kept[c.theme] = (kept[c.theme] || 0) + 1; });
+    $('#themeList').innerHTML = themes().map((t) => {
+      const subs = t.subs || [];
+      const nOn = subs.filter((s) => !offSub.has(t.id + '/' + s.id)).length;
+      const w = W.t[t.id] == null ? 1 : W.t[t.id];
+      const info = nOn + '/' + subs.length + ' sous-thèmes' + (kept[t.id] ? ' · ' + kept[t.id] + ' gardée' + (kept[t.id] > 1 ? 's' : '') : '') + (w > 1.15 ? ' · plus souvent' : w < 0.85 ? ' · moins souvent' : '');
+      return '<div class="theme" data-theme="' + esc(t.id) + '" style="--c:' + esc(t.color) + '">' +
+        '<div class="th-head"><button class="th-name" type="button" aria-expanded="false"><span class="th-sw"></span><span><b>' + esc(t.name) + '</b><small>' + esc(info) + '</small></span></button>' +
+        '<label class="switch" style="min-height:44px"><span class="sr">Activer ' + esc(t.name) + '</span><input type="checkbox" data-toggle-theme="' + esc(t.id) + '"' + (off.has(t.id) ? '' : ' checked') + '></label></div>' +
+        '<div class="th-subs" hidden>' + subs.map((s) => '<button class="chip" type="button" data-sub="' + esc(t.id + '/' + s.id) + '" aria-pressed="' + !offSub.has(t.id + '/' + s.id) + '">' + esc(s.name) + '</button>').join('') +
+        (Math.abs(w - 1) > 0.15 ? '<button class="btn sm" type="button" data-reset-w="' + esc(t.id) + '">Remettre le dosage à zéro</button>' : '') +
+        (t.custom ? '<button class="btn sm danger" type="button" data-del-theme="' + esc(t.id) + '">Supprimer ce thème</button>' : '') +
+        '</div></div>';
+    }).join('');
+  }
+  async function dropUnread(pred) {
+    for (const c of await P.cards.unread()) if (!c.saved && pred(c)) await P.cards.del(c.id);
+    resetFeed(); kick(0);
+  }
+  $('#themeList').addEventListener('click', async (e) => {
+    const name = e.target.closest('.th-name');
+    if (name) { const subs = name.closest('.theme').querySelector('.th-subs'); subs.hidden = !subs.hidden; name.setAttribute('aria-expanded', subs.hidden ? 'false' : 'true'); return; }
+    const chip = e.target.closest('[data-sub]');
+    if (chip) {
+      const k = chip.dataset.sub; const set = new Set(S.subsOff || []);
+      const turnOff = !set.has(k);
+      if (turnOff) set.add(k); else set.delete(k);
+      S = await P.saveSettings({ subsOff: Array.from(set) });
+      chip.setAttribute('aria-pressed', turnOff ? 'false' : 'true');
+      if (turnOff) dropUnread((c) => c.theme + '/' + c.sub === k); else kick(0);
+      return;
+    }
+    const rw = e.target.closest('[data-reset-w]');
+    if (rw) {
+      const id = rw.dataset.resetW; const W = await P.getWeights();
+      delete W.t[id]; Object.keys(W.s).forEach((k) => { if (k.indexOf(id + '/') === 0) delete W.s[k]; });
+      await P.kvSet('weights', W); toast('Dosage remis à zéro'); renderThemes(); return;
+    }
+    const del = e.target.closest('[data-del-theme]');
+    if (del) {
+      if (!confirm('Supprimer ce thème ? Ses cartes gardées restent dans la Réserve.')) return;
+      const id = del.dataset.delTheme;
+      S = await P.saveSettings({ custom: (S.custom || []).filter((t) => t.id !== id) });
+      renderThemes(); dropUnread((c) => c.theme === id);
+    }
+  });
+  $('#themeList').addEventListener('change', async (e) => {
+    const inp = e.target.closest('[data-toggle-theme]'); if (!inp) return;
+    const id = inp.dataset.toggleTheme; const set = new Set(S.themesOff || []);
+    if (inp.checked) set.delete(id); else set.add(id);
+    S = await P.saveSettings({ themesOff: Array.from(set) });
+    if (!inp.checked) dropUnread((c) => c.theme === id); else kick(0);
+    renderThemes();
+  });
+  $('#addTheme').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('#atName').value.trim();
+    const kws = $('#atKw').value.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean).slice(0, 8);
+    const seeds = $('#atSeeds').value.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 40);
+    if (!name || (!kws.length && !seeds.length)) { toast('Donne un nom et au moins un mot-clé ou un article'); return; }
+    const palette = ['#7a4a10', '#1f5a5a', '#5a2d6e', '#6e2d3a', '#2d4a6e', '#4f6a1f', '#6e4a2d'];
+    const t = {
+      id: 'c-' + Date.now().toString(36), name, custom: true, weight: 1,
+      color: palette[(S.custom || []).length % palette.length],
+      subs: (kws.length ? kws : [name]).map((k, i) => ({ id: 's' + i, name: k, q: [k], seeds: i === 0 ? seeds : [] }))
+    };
+    S = await P.saveSettings({ custom: (S.custom || []).concat([t]) });
+    e.target.reset(); renderThemes(); toast('Thème « ' + name + ' » ajouté'); kick(0);
+  });
+
+  // ------------------------------------------------------------ réglages
+  function setMsg(sel, text, kind) { const el = $(sel); el.textContent = text || ''; el.className = 'msg' + (kind ? ' ' + kind : ''); }
+  async function fillSelect(sel, which, value) {
+    const ch = await P.chains(Object.assign({}, S, { lightModel: '', strongModel: '' }));
+    const chain = ch[which];
+    const opts = [['', 'Automatique (' + (P.modelName(chain[0]) || 'aucun') + ')']].concat(chain.map((m) => [m, P.modelName(m) + ' — ' + m]));
+    if (value && chain.indexOf(value) < 0) opts.push([value, value]);
+    sel.innerHTML = opts.map((o) => '<option value="' + esc(o[0]) + '"' + (o[0] === (value || '') ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
+  }
+  function renderMix() {
+    $('#mix').innerHTML = P.LEVELS.map((l) => '<div class="mixrow"><label for="mix-' + l + '"><span class="lvd" style="--lv:var(--lv-' + l + ')"></span>' + LV[l] + '</label>' +
+      '<input type="range" min="0" max="3" step="1" id="mix-' + l + '" data-mix="' + l + '" value="' + (+S.mix[l] || 0) + '"><output>' + MIX_WORDS[+S.mix[l] || 0] + '</output></div>').join('');
+  }
+  async function renderQuota() {
+    if (!S.apiKey) { $('#quota').innerHTML = '<p class="muted small">Ajoute une clé pour activer l’IA.</p>'; $('#resetAt').textContent = ''; return; }
+    const ms = await P.mstate(); const ch = await P.chains(S); const rows = [];
+    const add = (m, lim, role) => {
+      if (!m) return;
+      const s = P.mget(ms, m);
+      const pct = Math.min(100, Math.round(100 * s.n / Math.max(1, lim.rpd)));
+      const st = s.bad ? 'Indisponible : ' + s.bad : (s.blockedUntil > Date.now() ? 'En pause jusqu’à ' + P.fmtTime(s.blockedUntil) : '');
+      rows.push('<div class="qrow"><div class="qhead"><span>' + esc(role) + ' · ' + esc(P.modelName(m)) + '</span><span>' + s.n + ' / ' + lim.rpd + '</span></div>' +
+        '<div class="meter"><i style="width:' + pct + '%"></i></div>' + (st ? '<div class="small muted">' + esc(st) + '</div>' : '') + '</div>');
+    };
+    add(ch.light[0], S.limits.light, 'Cartes légères');
+    add(ch.light[1], S.limits.light, 'Relais');
+    add(ch.strong[0], S.limits.strong, 'Complexes');
+    add(ch.strong[1], S.limits.strong, 'Relais');
+    $('#quota').innerHTML = rows.join('');
+    $('#resetAt').textContent = 'Compteurs tenus par l’appli. Google les remet à zéro chaque jour vers ' + P.fmtTime(P.nextReset()) + ' (minuit en Californie).';
+  }
+  let qrT = 0; function renderQuotaSoon() { clearTimeout(qrT); qrT = setTimeout(renderQuota, 300); }
+  async function renderLog() {
+    const L = await P.getLog();
+    $('#log').innerHTML = L.length ? L.slice().reverse().map((e) => '<div class="' + esc(e.level) + '">' + esc(P.fmtTime(e.t)) + ' · ' + esc(e.msg) + '</div>').join('') : '<div class="muted">Rien pour l’instant.</div>';
+  }
+  async function renderSettings() {
+    S = await P.getSettings(true);
+    $('#key').value = S.apiKey || '';
+    await fillSelect($('#mLight'), 'light', S.lightModel);
+    await fillSelect($('#mStrong'), 'strong', S.strongModel);
+    $('#cFallback').value = S.complexFallback;
+    $('#lRpm').value = S.limits.light.rpm; $('#lRpd').value = S.limits.light.rpd;
+    $('#sRpm').value = S.limits.strong.rpm; $('#sRpd').value = S.limits.strong.rpd;
+    renderMix();
+    $('#eco').checked = !!S.eco; $('#enFb').checked = !!S.englishFallback; $('#bgFill').checked = !!S.bgRefill;
+    $('#buffer').value = S.buffer; $('#bufferOut').textContent = S.buffer + ' cartes';
+    renderQuota(); renderLog();
+    const f = await P.kvGet('fatal');
+    if (f && f.key === S.apiKey) setMsg('#keyMsg', (f.kind === 'region' ? 'Accès refusé depuis cette région : ' : 'Clé refusée : ') + f.message, 'err');
+    const st = await P.stats();
+    $('#about').textContent = 'Pépites ' + P.VERSION + ' · ' + st.total + ' cartes, dont ' + st.saved + ' gardées · ' + st.today + ' créées aujourd’hui · ' + st.unread + ' en réserve.';
+  }
+  $('#keyShow').onclick = () => { const k = $('#key'); k.type = k.type === 'password' ? 'text' : 'password'; $('#keyShow').textContent = k.type === 'password' ? 'Voir' : 'Masquer'; };
+  $('#keyTest').onclick = async () => {
+    const key = $('#key').value.trim();
+    if (!key) { S = await P.setKey(''); setMsg('#keyMsg', 'Clé retirée : mode éco jusqu’à la prochaine clé.', 'warn'); kick(0); return; }
+    if (!/^[A-Za-z0-9_-]{20,}$/.test(key)) { setMsg('#keyMsg', 'Cette clé ne ressemble pas à une clé Google (souvent « AIza… », sans espace).', 'err'); return; }
+    setMsg('#keyMsg', 'Test en cours…');
+    S = await P.setKey(key);
+    try {
+      const r = await P.testKey(key);
+      if (r.live && r.live.ok) setMsg('#keyMsg', 'Clé valide : ' + r.names.length + ' modèles disponibles. Cartes : ' + P.modelName(r.light[0]) + ' · complexes : ' + (P.modelName(r.strong[0]) || 'aucun') + '.', 'ok');
+      else if (r.live) setMsg('#keyMsg', 'Clé acceptée, mais l’essai de ' + P.modelName(r.live.model) + ' a échoué : ' + r.live.message, 'warn');
+      else setMsg('#keyMsg', 'Clé acceptée, mais aucun modèle Gemma ou Gemini utilisable trouvé.', 'warn');
+      await P.kvSet('welcomeDone', true);
+      $$('.card.welcome').forEach((el) => el.remove());
+      if (r.live && r.live.ok) { for (const c of await P.cards.unread()) if (c.level === 'brut') await P.cards.del(c.id); resetFeed(); }
+      renderSettings(); kick(0);
+    } catch (e) {
+      setMsg('#keyMsg', (e.kind === 'key' ? 'Google refuse cette clé : ' : e.kind === 'region' ? 'Google refuse l’accès depuis cette région : ' : e.kind === 'net' ? 'Pas de connexion : ' : 'Erreur : ') + e.message, 'err');
+    }
+  };
+  $('#mLight').onchange = async (e) => { S = await P.saveSettings({ lightModel: e.target.value }); renderQuota(); kick(0); };
+  $('#mStrong').onchange = async (e) => { S = await P.saveSettings({ strongModel: e.target.value }); renderQuota(); kick(0); };
+  $('#cFallback').onchange = async (e) => { S = await P.saveSettings({ complexFallback: e.target.value }); kick(0); };
+  ['lRpm', 'lRpd', 'sRpm', 'sRpd'].forEach((id) => $('#' + id).addEventListener('change', async () => {
+    const n = (sel, d) => { const v = Math.round(+$(sel).value); return v > 0 ? v : d; };
+    S = await P.saveSettings({ limits: { light: { rpm: n('#lRpm', 10), rpd: n('#lRpd', 500) }, strong: { rpm: n('#sRpm', 4), rpd: n('#sRpd', 20) } } });
+    renderQuota(); kick(0);
+  }));
+  $('#mix').addEventListener('input', (e) => { const r = e.target.closest('[data-mix]'); if (r) r.nextElementSibling.textContent = MIX_WORDS[+r.value]; });
+  $('#mix').addEventListener('change', async (e) => {
+    const r = e.target.closest('[data-mix]'); if (!r) return;
+    S = await P.saveSettings({ mix: { [r.dataset.mix]: +r.value } }); kick(0);
+  });
+  $('#eco').onchange = async (e) => { S = await P.saveSettings({ eco: e.target.checked }); toast(e.target.checked ? 'Mode éco activé' : 'IA réactivée'); kick(0); };
+  $('#enFb').onchange = async (e) => { S = await P.saveSettings({ englishFallback: e.target.checked }); };
+  $('#bgFill').onchange = async (e) => { S = await P.saveSettings({ bgRefill: e.target.checked }); syncPeriodic(); };
+  $('#buffer').addEventListener('input', (e) => { $('#bufferOut').textContent = e.target.value + ' cartes'; });
+  $('#buffer').addEventListener('change', async (e) => { S = await P.saveSettings({ buffer: +e.target.value }); kick(0); });
+  function download(name, text) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000);
+  }
+  const stamp = () => new Date().toISOString().slice(0, 10);
+  $('#expSaved').onclick = async () => { download('pepites-gardees-' + stamp() + '.json', await P.exportCards('saved')); toast('Export prêt (dossier Téléchargements)'); };
+  $('#expAll').onclick = async () => { download('pepites-tout-' + stamp() + '.json', await P.exportCards('all')); toast('Export prêt (dossier Téléchargements)'); };
+  async function doImport(text) {
+    if (!text.trim()) { setMsg('#impMsg', 'Rien à importer.', 'warn'); return; }
+    try {
+      const r = await P.importCards(text);
+      setMsg('#impMsg', r.added + ' carte(s) ajoutée(s)' + (r.valid > r.added ? ', ' + (r.valid - r.added) + ' déjà présente(s)' : '') + (r.found > r.valid ? ', ' + (r.found - r.valid) + ' illisible(s)' : '') + '.', r.added ? 'ok' : 'warn');
+      fillFeed(4);
+    } catch (e) { setMsg('#impMsg', 'Import impossible : ' + e.message, 'err'); }
+  }
+  $('#impFile').onchange = async (e) => { const f = e.target.files && e.target.files[0]; if (f) await doImport(await f.text()); e.target.value = ''; };
+  $('#impBtn').onclick = async () => { await doImport($('#impText').value); };
+  $('#copyPrompt').onclick = () => copy(P.promptTemplate(), 'Consignes copiées : colle-les dans Qwen, Gemini…');
+  $('#copyLog').onclick = async () => { const L = await P.getLog(); copy(L.map((e) => new Date(e.t).toLocaleString('fr-FR') + ' [' + e.level + '] ' + e.msg).join('\n'), 'Journal copié'); };
+  $('#wipe').onclick = async () => {
+    if (!confirm('Tout effacer : cartes, réglages et clé API ? C’est définitif.')) return;
+    await P.clearAll(); location.hash = ''; location.reload();
+  };
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; $('#installBtn').hidden = false; });
+  $('#installBtn').onclick = async () => { if (!deferredInstall) return; deferredInstall.prompt(); try { await deferredInstall.userChoice; } catch (e) { /* rien */ } deferredInstall = null; $('#installBtn').hidden = true; };
+
+  // ------------------------------------------------------------ clavier (ordinateur)
+  document.addEventListener('keydown', (e) => {
+    if (e.target.closest && e.target.closest('input,textarea,select')) return;
+    const viewer = !$('#viewer').hidden;
+    if (!viewer && current() !== 'fil') return;
+    const sc = viewer ? $('#vfeed') : feed;
+    if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); sc.scrollBy({ top: sc.clientHeight, behavior: 'smooth' }); }
+    else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); sc.scrollBy({ top: -sc.clientHeight, behavior: 'smooth' }); }
+    else if (e.key === 's' || e.key === 'l') {
+      const r = sc.getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const card = el && el.closest('.card[data-id]');
+      if (card) card.querySelector(e.key === 's' ? '[data-act="save"]' : '[data-act="speak"]').click();
+    } else if (e.key === 'Escape' && viewer) $('#viewerClose').click();
+  });
+
+  // ------------------------------------------------------------ appli installable, hors ligne, arrière-plan
+  async function syncPeriodic() {
+    try {
+      if (!('serviceWorker' in navigator)) return;
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (!reg || !('periodicSync' in reg)) return;
+      if (!S.bgRefill) { await reg.periodicSync.unregister('pepites-refill'); return; }
+      const perm = await navigator.permissions.query({ name: 'periodic-background-sync' });
+      if (perm.state === 'granted') await reg.periodicSync.register('pepites-refill', { minInterval: 6 * 3600 * 1000 });
+    } catch (e) { /* non pris en charge */ }
+  }
+  function setupSW() {
+    if (!('serviceWorker' in navigator)) return;
+    if (!(location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) return;
+    const had = !!navigator.serviceWorker.controller;
+    const offer = (w) => toast('Nouvelle version de Pépites', { label: 'Mettre à jour', fn: () => w.postMessage('skipWaiting') });
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+      reg.addEventListener('updatefound', () => {
+        const nw = reg.installing; if (!nw) return;
+        nw.addEventListener('statechange', () => { if (nw.state === 'installed' && navigator.serviceWorker.controller) offer(nw); });
+      });
+      syncPeriodic();
+    }).catch((e) => P.log('Service worker : ' + e.message, 'warn'));
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || reloading) return; reloading = true; location.reload(); });
+  }
+
+  // ------------------------------------------------------------ démarrage
+  async function init() {
+    S = await P.getSettings(true);
+    levelLabel();
+    route();
+    await maybeWelcome();
+    await fillFeed(6);
+    renderDot();
+    setupSW();
+    kick(150);
+    setInterval(() => { if (!document.hidden) kick(0); }, 90000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) kick(300); });
+    window.addEventListener('online', () => kick(0));
+  }
+  init().catch((e) => {
+    console.error(e);
+    feed.innerHTML = '<article class="card loader"><div class="in"><h2>Démarrage impossible</h2><p>' + esc(e && e.message) + '</p></div></article>';
+  });
+}
+</script>
+</body>
+</html>
