@@ -780,7 +780,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
     const t = {
       id: 'c-' + Date.now().toString(36), name, custom: true, weight: 1,
       color: palette[(S.custom || []).length % palette.length],
-      subs: (kws.length ? kws : [name]).map((k, i) => ({ id: 's' + i, name: k, q: [k], seeds: i === 0 ? seeds : [] }))
+      subs: (kws.length ? kws : [name]).map((k, i) => ({ id: 's' + i, name: k, q: [/\s/.test(k) && !/[":]/.test(k) ? '"' + k + '"' : k], seeds: i === 0 ? seeds : [] }))
     };
     S = await P.saveSettings({ custom: (S.custom || []).concat([t]) });
     e.target.reset(); renderThemes(); toast('Thème « ' + name + ' » ajouté'); kick(0);

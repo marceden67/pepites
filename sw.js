@@ -1,6 +1,6 @@
 /* Pépites — service worker : l'appli s'ouvre hors ligne et peut remplir la réserve en arrière-plan.
    À chaque mise à jour des fichiers, change VERSION pour que les téléphones récupèrent la nouvelle version. */
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const CACHE = 'pepites-' + VERSION;
 const FONTS = 'pepites-fonts';
 const SHELL = ['./', './index.html', './engine.js', './themes.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];

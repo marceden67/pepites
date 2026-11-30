@@ -5,7 +5,7 @@
 (function (G) {
   'use strict';
 
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const LEVELS = ['anecdote', 'simple', 'moyen', 'complexe'];
   const LIGHT_LEVELS = ['anecdote', 'simple', 'moyen'];
   const LABEL = { anecdote: 'Anecdote', simple: 'Simple', moyen: 'Moyen', complexe: 'Complexe', brut: 'Wikipédia brut' };
@@ -421,7 +421,7 @@
   }
 
   // ---------------------------------------------------------------- Wikipédia
-  const BAD_TITLE = /^(liste|chronologie|discographie|filmographie|bibliographie|portail|catégorie|modèle|aide|wikipédia|list of|timeline)\b|\((homonymie|disambiguation)\)|^\d{1,4}( av\. J\.-C\.)?$|^\d{1,2}(er)? (janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)\b/i;
+  const BAD_TITLE = /^(liste|chronologie|discographie|filmographie|bibliographie|portail|catégorie|modèle|aide|wikipédia|list of|timeline)\b|\((homonymie|disambiguation)\)|^\d{1,4}( av\. J\.-C\.)?$|^\d{3,4} (en|au|dans) |^\d{1,2}(er)? (janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)\b|pornograph|érotique/i;
   async function wq(lang, params, signal) {
     const u = new URL('https://' + lang + '.wikipedia.org/w/api.php');
     const p = Object.assign({ action: 'query', format: 'json', formatversion: '2', origin: '*' }, params);
@@ -511,15 +511,21 @@
     return null;
   }
   async function searchCand(sub, purpose, minSize, signal) {
-    const q = pick([].concat(sub.q && sub.q.length ? sub.q : [sub.name]));
-    const quality = Math.random() < 0.4;
-    const tries = quality ? [{ q: q + ' hastemplate:"' + pick(['Article de qualité', 'Bon article']) + '"', offset: 0 }] : [];
-    tries.push({ q, offset: pick([0, 0, 10, 20, 30, 40, 60]) });
+    const qs = [].concat(sub.q && sub.q.length ? sub.q : [sub.name]);
+    const seeds = sub.seeds || [];
+    const q = pick(qs);
+    const tries = [];
+    const r = Math.random();
+    // « morelike » : les articles que Wikipédia juge proches d'un article de départ (très pertinent)
+    if (seeds.length && r < 0.5) tries.push({ q: 'morelike:' + pick(seeds), offset: 0 });
+    // articles labellisés « Article de qualité » ou « Bon article »
+    else if (r < 0.65) tries.push({ q: q + ' incategory:"' + pick(['Article de qualité', 'Bon article']) + '"', offset: 0 });
+    tries.push({ q, offset: pick([0, 0, 10, 20, 30]) });
     if (tries[tries.length - 1].offset) tries.push({ q, offset: 0 });
     for (const t of tries) {
-      const r = await searchTitles('fr', t.q, { offset: t.offset, limit: 20, minSize, signal });
+      const res = await searchTitles('fr', t.q, { offset: t.offset, limit: 20, minSize, signal });
       const ok = [];
-      for (const title of shuffle(r.items)) { if (await articleOk('fr', title, purpose)) ok.push(title); if (ok.length >= 5) break; }
+      for (const title of shuffle(res.items)) { if (await articleOk('fr', title, purpose)) ok.push(title); if (ok.length >= 5) break; }
       if (ok.length) return { lang: 'fr', title: pick(ok) };
     }
     return null;
@@ -536,7 +542,7 @@
       await putArticle({ key: aliasKey, alias: a.lang + ':' + a.title, at: Date.now(), eco: purpose === 'eco' ? 2 : 0 });
       return null;
     }
-    if (S.englishFallback && a.lang === 'fr' && a.text.length < 3500 && a.other) {
+    if (S.englishFallback && purpose !== 'eco' && a.lang === 'fr' && a.text.length < 3500 && a.other) {
       try {
         const en = await fetchArticle('en', a.other, signal);
         if (en && !en.disamb && en.text.length > a.text.length * 2 && await articleOk('en', en.title, purpose)) a = en;
