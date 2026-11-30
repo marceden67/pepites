@@ -3,7 +3,7 @@
 Un fil infini de « cartes de savoir » à faire défiler, façon Deepstash, mais gratuit et personnel.
 
 - **Matière** : Wikipédia (français, et anglais si l'article français est trop court).
-- **Écriture des cartes** : l'API Gemini de Google, palier gratuit — Gemma 4 pour les anecdotes, simples et moyennes, Gemini 4 Hydrogen (puis Gemini Flash en relais) pour les complexes.
+- **Écriture des cartes** : l'API Gemini de Google, palier gratuit, sur deux voies en parallèle — Gemini Flash-Lite (puis Gemma 4 en relais) pour les anecdotes, simples et moyennes ; Gemini 4 Hydrogen (puis Gemini Flash en relais) pour les complexes. Réflexion des modèles réglée au minimum pour des réponses rapides.
 - **Sans clé ou quota épuisé** : extraits Wikipédia bruts (mode éco), le fil ne s'arrête jamais.
 - **Tout reste sur le téléphone** : cartes, réglages et clé API sont stockés dans le navigateur (IndexedDB). Rien n'est envoyé ailleurs qu'à Wikipédia et Google.
 

@@ -321,7 +321,16 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
   const cache = new Map();
   const shown = new Set();
   let lastTheme = '', filling = false, fillAgain = false, loaderEl = null, loaderVisible = false;
-  let engineStatus = P.status();
+  const laneSt = P.statuses ? Object.assign({}, P.statuses()) : { light: P.status(), strong: { state: 'idle' } };
+  const ACTIVE = ['gen', 'search', 'wait', 'eco', 'eco-quota', 'eco-busy', 'offline', 'fatal', 'error'];
+  function shownStatus() {
+    const L = laneSt.light || { state: 'idle' }, St = laneSt.strong || { state: 'idle' };
+    if (S && S.focus === 'complexe') return St;
+    if (ACTIVE.indexOf(L.state) >= 0) return L;
+    if (ACTIVE.indexOf(St.state) >= 0) return St;
+    return L;
+  }
+  let engineStatus = laneSt.light;
   let deferredInstall = null;
 
   const themes = () => P.allThemes(S);
@@ -410,14 +419,17 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
     const pool = (await P.cards.unread()).filter((c) => !shown.has(c.id));
     const focus = S.focus || '';
     let ai = pool.filter((c) => c.level !== 'brut' && (!focus || c.level === focus));
-    const st = engineStatus || {};
-    const aiDown = !S.apiKey || S.eco || ['eco', 'eco-quota', 'offline', 'fatal', 'error'].indexOf(st.state) >= 0 || (st.state === 'idle' && st.reason === 'light-wait');
+    const st = laneSt.light || {};
+    const aiDown = !S.apiKey || S.eco || ['eco', 'eco-quota', 'eco-busy', 'offline', 'fatal', 'error'].indexOf(st.state) >= 0 || (st.state === 'idle' && (st.reason === 'light-wait' || st.reason === 'light-busy'));
     const brut = focus || !aiDown ? [] : pool.filter((c) => c.level === 'brut');
     const out = []; let last = lastTheme;
     while (out.length < n && (ai.length || brut.length)) {
       let c;
       if (ai.length) {
-        const lv = pickWeighted(Array.from(new Set(ai.map((x) => x.level))), (l) => (+S.mix[l] || 0) + 0.05);
+        const lvs = Array.from(new Set(ai.map((x) => x.level)));
+        // première carte de la séance : on commence en douceur (pas de carte complexe si une autre est prête)
+        const easy = !focus && shown.size === 0 && out.length === 0 ? lvs.filter((l) => l !== 'complexe') : [];
+        const lv = pickWeighted(easy.length ? easy : lvs, (l) => (+S.mix[l] || 0) + 0.05);
         const cands = ai.filter((x) => x.level === lv);
         c = cands.find((x) => x.theme !== last) || cands[0];
         ai = ai.filter((x) => x !== c);
@@ -498,14 +510,18 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
     switch (st.state) {
       case 'gen': return { spin: true, title: 'Écriture de nouvelles cartes…', text: P.modelName(st.model) + ' lit « ' + st.title + ' » (' + st.theme + (st.sub ? ' › ' + st.sub : '') + ').' };
       case 'search': return { spin: true, title: 'Recherche d’un article…', text: 'Dans tes thèmes, sur Wikipédia.' };
-      case 'wait': return { spin: true, title: 'Petite pause…', text: 'Rythme gratuit de Google respecté : reprise dans ' + Math.max(1, Math.round((st.ms || 0) / 1000)) + ' s.' };
+      case 'wait': return st.reason === 'busy'
+        ? { spin: true, title: 'Google est saturé…', text: 'Les modèles gratuits sont très demandés en ce moment : nouvel essai dans ' + Math.max(1, Math.round((st.ms || 0) / 1000)) + ' s.' }
+        : { spin: true, title: 'Petite pause…', text: 'Rythme gratuit de Google respecté : reprise dans ' + Math.max(1, Math.round((st.ms || 0) / 1000)) + ' s.' };
       case 'eco': return { spin: true, title: 'Mode éco', text: 'Extraits Wikipédia bruts, sans IA.' };
       case 'eco-quota': return { spin: true, title: 'Quota IA du jour atteint', text: 'Extraits Wikipédia bruts en attendant' + (until ? ' le retour de l’IA vers ' + until : '') + '.' };
+      case 'eco-busy': return { spin: true, title: 'Google est saturé', text: 'Extraits Wikipédia bruts en attendant' + (until ? ' (nouvel essai vers ' + until + ')' : '') + '.' };
       case 'offline': return { title: 'Hors ligne', text: 'Les nouvelles cartes arriveront au retour du réseau. Tes cartes gardées restent dans la Réserve.', btns: [['retry', 'Réessayer']] };
       case 'fatal': return { title: st.kind === 'region' ? 'Google refuse l’accès depuis ici' : 'Google refuse la clé API', text: st.message || '', btns: [['settings', 'Ouvrir les réglages'], ['eco', 'Passer en mode éco']] };
       case 'error': return { title: 'Petit problème', text: st.message || '', btns: [['retry', 'Réessayer'], ['log', 'Voir le journal']] };
       case 'idle':
         if (st.reason === 'strong-wait') return { title: 'Plus de cartes complexes pour aujourd’hui', text: 'Le quota gratuit du modèle fort est épuisé' + (until ? ' : retour vers ' + until : '') + '.', btns: [['all', 'Voir tous les niveaux']] };
+        if (st.reason === 'light-busy') return { spin: true, title: 'Google est saturé', text: 'Les modèles gratuits sont très demandés en ce moment' + (until ? ' : nouvel essai vers ' + until : '') + '.', btns: [['eco', 'Passer en mode éco']] };
         if (st.reason === 'light-wait') return { title: 'Quota IA du jour atteint', text: until ? 'Retour vers ' + until + '.' : '', btns: [['eco', 'Passer en mode éco']] };
         if (st.reason === 'nomix') return { title: 'Aucun niveau choisi', text: 'Tous les niveaux sont sur « Jamais » dans les réglages.', btns: [['settings', 'Ouvrir les réglages']] };
         if (st.reason === 'nothemes') return { title: 'Aucun thème actif', text: 'Choisis au moins un thème.', btns: [['themes', 'Choisir des thèmes']] };
@@ -523,7 +539,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
   }
   function renderDot() {
     const d = $('#dot'), s = engineStatus.state;
-    d.className = 'dot ' + ({ gen: 'busy', search: 'busy', wait: 'busy', eco: 'eco', 'eco-quota': 'eco', offline: 'off', fatal: 'err', error: 'err' }[s] || '');
+    d.className = 'dot ' + ({ gen: 'busy', search: 'busy', wait: 'busy', eco: 'eco', 'eco-quota': 'eco', 'eco-busy': 'eco', offline: 'off', fatal: 'err', error: 'err' }[s] || '');
     const label = 'Moteur : ' + loaderInfo(engineStatus).title;
     d.setAttribute('aria-label', label); d.title = label;
   }
@@ -536,7 +552,11 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
       if (r !== 'busy') fillFeed(3);
     }, delay == null ? 300 : delay);
   }
-  P.on('status', (st) => { engineStatus = st; renderDot(); renderLoader(); if (current() === 'reglages' && st.state !== 'gen') renderQuotaSoon(); });
+  P.on('status', (st) => {
+    laneSt[st.lane === 'strong' ? 'strong' : 'light'] = st;
+    engineStatus = shownStatus(); renderDot(); renderLoader();
+    if (current() === 'reglages' && st.state !== 'gen') renderQuotaSoon();
+  });
   P.on('cards', () => { fillFeed(4); if (current() === 'reserve' && resMode === 'history') renderSaved(); });
   let logT = 0;
   P.on('log', () => { if (current() === 'reglages') { clearTimeout(logT); logT = setTimeout(renderLog, 400); } });
@@ -897,7 +917,12 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
   $('#impFile').onchange = async (e) => { const f = e.target.files && e.target.files[0]; if (f) await doImport(await f.text()); e.target.value = ''; };
   $('#impBtn').onclick = async () => { await doImport($('#impText').value); };
   $('#copyPrompt').onclick = () => copy(P.promptTemplate(), 'Consignes copiées : colle-les dans Qwen, Gemini…');
-  $('#copyLog').onclick = async () => { const L = await P.getLog(); copy(L.map((e) => new Date(e.t).toLocaleString('fr-FR') + ' [' + e.level + '] ' + e.msg).join('\n'), 'Journal copié'); };
+  $('#copyLog').onclick = async () => {
+    const L = await P.getLog(); const raw = await P.kvGet('lastRaw');
+    let text = 'Pépites ' + P.VERSION + '\n' + L.map((e) => new Date(e.t).toLocaleString('fr-FR') + ' [' + e.level + '] ' + e.msg).join('\n');
+    if (raw && raw.text) text += '\n\n--- Dernière réponse illisible (' + raw.model + ', ' + raw.finish + ', ' + raw.title + ') ---\n' + raw.text.slice(0, 2500);
+    copy(text, 'Journal copié');
+  };
   $('#wipe').onclick = async () => {
     if (!confirm('Tout effacer : cartes, réglages et clé API ? C’est définitif.')) return;
     await P.clearAll(); location.hash = ''; location.reload();

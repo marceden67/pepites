@@ -1,16 +1,21 @@
 /* Pépites — moteur partagé entre la page et le service worker.
    1. Choisit un article Wikipédia dans tes thèmes.
-   2. Demande à l'API Gemini gratuite (Gemma 4 / Gemini Hydrogen) d'en tirer des cartes.
+   2. Demande à l'API Gemini gratuite d'en tirer des cartes, sur deux voies en parallèle :
+      - cartes légères : Gemini Flash-Lite (rapide, fiable), puis Gemma 4 en relais ;
+      - cartes complexes : Gemini 4 Hydrogen, puis Gemini Flash en relais.
+      La « réflexion » des modèles est réglée au minimum : réponses bien plus rapides.
    3. Stocke tout sur l'appareil (IndexedDB). Sans clé ou sans quota : extraits Wikipédia bruts. */
 (function (G) {
   'use strict';
 
-  const VERSION = '1.0.2';
+  const VERSION = '1.1.0';
   const LEVELS = ['anecdote', 'simple', 'moyen', 'complexe'];
   const LIGHT_LEVELS = ['anecdote', 'simple', 'moyen'];
   const LABEL = { anecdote: 'Anecdote', simple: 'Simple', moyen: 'Moyen', complexe: 'Complexe', brut: 'Wikipédia brut' };
-  const DEFAULT_LIGHT = ['gemma-4-31b-it', 'gemma-4-26b-a4b-it'];
-  const DEFAULT_STRONG = ['gemini-4-hydrogen'];
+  const DEFAULT_LIGHT = ['gemini-3.5-flash-lite', 'gemma-4-31b-it', 'gemma-4-26b-a4b-it'];
+  const DEFAULT_STRONG = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+  // modèles qui ne produisent pas de texte utile ici (voix, images, vidéo, temps réel…)
+  const NOT_TEXT = /tts|audio|image|imagen|veo|live|embed|aqa|robotics|computer|transcri|omni|decision|banana|lyria|learnlm|native|vision/i;
   const API = 'https://generativelanguage.googleapis.com/v1beta';
 
   const DEFAULTS = {
@@ -84,6 +89,23 @@
     const i = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
     return i > max * 0.5 ? cut.slice(0, i + 1) : cut.replace(/\s+\S*$/, '') + '…';
   }
+
+  // réflexion minimale : Gemma 4 et Flash-Lite acceptent « minimal » (aucune réflexion),
+  // Gemini 4 Hydrogen et 3.8 Flash refusent « minimal » mais acceptent « low ».
+  function thinkingFor(model) {
+    const m = String(model);
+    if (/^gemma-4/.test(m) || /flash-lite/.test(m) || /^gemini-3\.[1356]-flash$/.test(m)) return { thinkingLevel: 'minimal' };
+    if (/^gemini-[34]/.test(m)) return { thinkingLevel: 'low' };
+    return null;
+  }
+  function shortMsg(m) {
+    m = String(m || '');
+    if (/high demand|overloaded|unavailable|try again later/i.test(m)) return 'saturé chez Google';
+    if (/délai dépassé|deadline/i.test(m)) return 'trop lent à répondre';
+    return m.length > 120 ? m.slice(0, 117) + '…' : m;
+  }
+  function fmtDur(ms) { const x = Math.round(ms / 1000); return x < 90 ? x + ' s' : Math.round(x / 60) + ' min'; }
+  function excerpt(t) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > 140 ? t.slice(0, 140) + '…' : t; }
 
   class ApiErr extends Error {
     constructor(kind, msg, extra) { super(msg); this.kind = kind; Object.assign(this, extra || {}); }
@@ -252,7 +274,7 @@
     const day = quotaDay();
     let s = ms[m];
     if (!s) s = ms[m] = { day, n: 0, tok: 0, last: 0, blockedUntil: 0, bad: '', noJson: false };
-    if (s.day !== day) { s.day = day; s.n = 0; s.tok = 0; }
+    if (s.day !== day) { s.day = day; s.n = 0; s.tok = 0; s.bad = ''; s.over = 0; }
     return s;
   }
   function usable(ms, m, lim) { const s = mget(ms, m); return !s.bad && (s.blockedUntil || 0) <= Date.now() && s.n < (+lim.rpd || 1); }
@@ -275,12 +297,13 @@
     let light = [S.lightModel].concat(DEFAULT_LIGHT);
     let strong = [S.strongModel].concat(DEFAULT_STRONG);
     if (names) {
+      const text = names.filter((n) => !NOT_TEXT.test(n));
       light = light.concat(
-        names.filter((n) => /^gemma-4/.test(n)).sort((a, b) => sizeKey(b) - sizeKey(a)),
-        names.filter((n) => /flash-lite/.test(n)).sort((a, b) => verKey(b) - verKey(a)));
+        text.filter((n) => /flash-lite/.test(n)).sort((a, b) => verKey(b) - verKey(a)),
+        text.filter((n) => /^gemma-4/.test(n) && sizeKey(n) >= 20).sort((a, b) => sizeKey(b) - sizeKey(a)));
       strong = strong.concat(
-        names.filter((n) => /hydrogen/.test(n)),
-        names.filter((n) => /^gemini-[\d.]+-flash$/.test(n)).sort((a, b) => verKey(b) - verKey(a)));
+        text.filter((n) => /hydrogen/.test(n)),
+        text.filter((n) => /^gemini-[\d.]+-flash$/.test(n)).sort((a, b) => verKey(b) - verKey(a)));
     }
     const keep = (m) => !!m && (!names || names.indexOf(m) >= 0 || m === S.lightModel || m === S.strongModel);
     const uniq = (a) => a.filter((m, i) => keep(m) && a.indexOf(m) === i);
@@ -303,7 +326,8 @@
       }
       return new ApiErr(perDay ? 'quota-day' : 'quota-min', msg, { retryMs: retryMs || 60000 });
     }
-    if (/API[ _]key|API_KEY_INVALID|UNAUTHENTICATED|has not been used in project|is disabled/i.test(msg + ' ' + st + ' ' + reasons) || status === 401) return new ApiErr('key', msg);
+    if (status === 400 && /thinking/i.test(msg)) return new ApiErr('thinking', msg);
+    if (/API[ _]key|API_KEY_INVALID|UNAUTHENTICATED|has not been used in project|SERVICE_DISABLED|API has not been enabled/i.test(msg + ' ' + st + ' ' + reasons) || status === 401) return new ApiErr('key', msg);
     if (/location is not supported|not available in your (country|region)|unsupported (country|region)/i.test(msg)) return new ApiErr('region', msg);
     if (status === 403 || st === 'PERMISSION_DENIED') return new ApiErr('key', msg);
     if (status === 400 && /mime|schema|json mode|response_?mime|enum/i.test(msg)) return new ApiErr('json', msg);
@@ -322,6 +346,8 @@
     const st = mget(await mstate(), model);
     const cfg = { temperature: opts.temperature == null ? 0.7 : opts.temperature, maxOutputTokens: opts.maxTokens || 3072 };
     if (opts.json !== false && !st.noJson) { cfg.responseMimeType = 'application/json'; cfg.responseSchema = SCHEMA; }
+    const think = st.noThink ? null : thinkingFor(model);
+    if (think) cfg.thinkingConfig = think;
     const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: cfg };
     const to = timeoutSignal(opts.signal, opts.timeout || 150000);
     let r, j = null;
@@ -350,7 +376,7 @@
   async function noteCall(model, usage, failed) {
     const ms = await mstate(); const s = mget(ms, model);
     s.last = Date.now();
-    if (!failed) { s.n++; s.tok += (usage && usage.totalTokenCount) || 0; }
+    if (!failed) { s.n++; s.tok += (usage && usage.totalTokenCount) || 0; s.over = 0; }
     await kvSet('mstate', ms);
   }
   async function handleErr(model, e) {
@@ -363,25 +389,37 @@
       const w = Math.min(e.retryMs || 60000, 5 * 60000);
       s.blockedUntil = Date.now() + w;
       log('Rythme maximal atteint pour ' + modelName(model) + ' : pause de ' + Math.round(w / 1000) + ' s', 'warn');
-    } else if (e.kind === 'overload') {
-      s.blockedUntil = Date.now() + (e.retryMs || 30000);
-      log(modelName(model) + ' ne répond pas (' + e.message + ') : nouvel essai dans 30 s', 'warn');
+    } else if (e.kind === 'overload' || e.kind === 'empty') {
+      // saturation chez Google : pause croissante (20 s, 40 s, 80 s… jusqu'à 10 min), le modèle suivant prend le relais
+      s.over = Math.min((s.over || 0) + 1, 8);
+      const base = e.kind === 'empty' ? 15000 : (e.retryMs || 20000);
+      const w = Math.round(Math.min(600000, base * Math.pow(2, s.over - 1)) * (0.8 + Math.random() * 0.4));
+      s.blockedUntil = Date.now() + w;
+      log(modelName(model) + (e.kind === 'empty' ? ' : réponse vide' : ' : ' + shortMsg(e.message)) + ' — pause ' + fmtDur(w), 'warn');
     } else if (e.kind === 'model') {
       s.bad = String(e.message).slice(0, 200);
       log('Modèle ' + model + ' indisponible : ' + e.message, 'warn');
-    } else if (e.kind === 'json') {
-      s.noJson = true;
-      log(modelName(model) + ' : réponse en JSON libre (format strict refusé)');
-    } else if (e.kind === 'empty') {
-      s.blockedUntil = Date.now() + 15000;
+    } else if (e.kind === 'json' || e.kind === 'thinking') {
+      const flag = e.kind === 'json' ? 'noJson' : 'noThink';
+      if (s[flag]) {
+        // déjà renvoyé sans ce réglage et toujours refusé : on met ce modèle de côté
+        s.blockedUntil = Date.now() + 600000;
+        log(modelName(model) + ' : demande refusée (' + shortMsg(e.message) + ') — mis de côté 10 min', 'warn');
+      } else {
+        s[flag] = true;
+        log(modelName(model) + (e.kind === 'json' ? ' : réponse en JSON libre (format strict refusé)' : ' : réglage de réflexion refusé, envoi sans ce réglage'));
+      }
+    } else if (e.kind === 'other') {
+      s.blockedUntil = Date.now() + 120000;
+      log(modelName(model) + ' : ' + shortMsg(e.message) + ' — mis de côté 2 min', 'warn');
     }
     await kvSet('mstate', ms);
   }
-  async function waitTurn(model, lim, signal) {
+  async function waitTurn(model, lim, signal, say) {
     const s = mget(await mstate(), model);
     const gap = 60000 / Math.max(1, +lim.rpm || 1);
     const wait = (s.last || 0) + gap - Date.now();
-    if (wait > 0) { status({ state: 'wait', ms: wait, model }); await sleep(Math.min(wait, 70000), signal); }
+    if (wait > 0) { (say || status)({ state: 'wait', reason: 'rpm', ms: wait, model }); await sleep(Math.min(wait, 70000), signal); }
   }
   async function listModels(key) {
     const names = []; let token = '';
@@ -404,15 +442,18 @@
     const S = Object.assign({}, await getSettings(true), { apiKey: key });
     const ch = await chains(S);
     let live = null; const m = ch.light[0];
-    if (m) {
+    for (let attempt = 0; m && attempt < 3 && !(live && live.ok); attempt++) {
       try {
-        const r = await callGemini(S, m, 'Réponds uniquement par le mot OK.', { json: false, maxTokens: 64, temperature: 0 });
+        const r = await callGemini(S, m, 'Réponds uniquement par le mot OK.', { json: false, maxTokens: 256, temperature: 0, timeout: 60000 });
         await noteCall(m, r.usage);
         live = { ok: true, model: m, text: r.text.trim().slice(0, 40) };
       } catch (e) {
         if (e.kind === 'key' || e.kind === 'region' || e.kind === 'net') throw e;
-        await handleErr(m, e);
         live = { ok: false, model: m, kind: e.kind, message: e.message };
+        if (e.kind === 'thinking' || e.kind === 'json') { await handleErr(m, e); continue; }
+        if (e.kind === 'overload' && attempt === 0) { await sleep(2000); continue; }
+        await handleErr(m, e);
+        break;
       }
     }
     await kvSet('fatal', null);
@@ -431,7 +472,7 @@
       if (signal && signal.aborted) throw new ApiErr('aborted', 'Arrêté');
       throw new ApiErr('net', 'Wikipédia injoignable');
     }
-    if (!r.ok) throw new ApiErr(r.status >= 500 || r.status === 429 ? 'overload' : 'other', 'Wikipédia a répondu ' + r.status, { retryMs: 20000 });
+    if (!r.ok) throw new ApiErr('wiki', 'Wikipédia a répondu ' + r.status);
     return r.json();
   }
   async function searchTitles(lang, q, o) {
@@ -641,18 +682,48 @@
     }) + '\n\n---\nPour importer le résultat dans Pépites : Réglages › Données › colle le tableau JSON puis « Importer le texte collé ». '
       + 'Tu peux ajouter à chaque carte "source_title" (titre de l\'article), "source_url" (lien https) et "theme" (ex. "opera", "theatre", "philo").';
   }
-  function parseCards(raw) {
-    let s = String(raw || '').trim()
-      .replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
-    const unwrap = (v) => (Array.isArray(v) ? v : v && Array.isArray(v.cartes) ? v.cartes : v && Array.isArray(v.cards) ? v.cards : v && typeof v === 'object' ? [v] : []);
-    try { return unwrap(JSON.parse(s)); } catch (e) { /* suite */ }
-    const a = s.indexOf('['), b = s.lastIndexOf(']');
-    if (a >= 0 && b > a) { try { return unwrap(JSON.parse(s.slice(a, b + 1))); } catch (e) { /* suite */ } }
-    // réponse tronquée ou bavarde : on récupère chaque objet complet
-    const out = []; let depth = 0, start = -1, inStr = false, escp = false;
+  // Corrige les défauts de JSON fréquents chez les modèles : retours à la ligne bruts dans les textes, virgules finales.
+  function sanitizeJson(s) {
+    let out = '', inStr = false, esc = false;
     for (let i = 0; i < s.length; i++) {
       const c = s[i];
-      if (inStr) { if (escp) escp = false; else if (c === '\\') escp = true; else if (c === '"') inStr = false; continue; }
+      if (inStr) {
+        if (esc) { out += c; esc = false; continue; }
+        if (c === '\\') { out += c; esc = true; continue; }
+        if (c === '"') { inStr = false; out += c; continue; }
+        if (c === '\n') { out += '\\n'; continue; }
+        if (c === '\r') continue;
+        if (c === '\t') { out += '\\t'; continue; }
+        out += c; continue;
+      }
+      if (c === '"') inStr = true;
+      out += c;
+    }
+    return out.replace(/,\s*([\]}])/g, '$1');
+  }
+  function matchBracket(s, i) {
+    let depth = 0, inStr = false, esc = false;
+    for (let j = i; j < s.length; j++) {
+      const c = s[j];
+      if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+      if (c === '"') inStr = true;
+      else if (c === '[' || c === '{') depth++;
+      else if (c === ']' || c === '}') { depth--; if (depth === 0) return j; }
+    }
+    return -1;
+  }
+  function unwrap(v) {
+    if (Array.isArray(v)) return v.filter((x) => x && typeof x === 'object');
+    if (!v || typeof v !== 'object') return [];
+    for (const k of ['cartes', 'cards', 'items', 'data', 'resultats', 'results']) if (Array.isArray(v[k])) return v[k];
+    for (const k of Object.keys(v)) if (Array.isArray(v[k]) && v[k].some((x) => x && typeof x === 'object')) return v[k];
+    return (v.titre || v.title) ? [v] : [];
+  }
+  function recoverObjects(s) {
+    const out = []; let depth = 0, start = -1, inStr = false, esc = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
       if (c === '"') { inStr = true; continue; }
       if (c === '{') { if (depth === 0) start = i; depth++; } else if (c === '}' && depth > 0) {
         depth--;
@@ -661,7 +732,34 @@
     }
     return out;
   }
+  function parseCards(raw) {
+    const s0 = String(raw || '').trim();
+    if (!s0) return [];
+    const cands = [s0, s0.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '')];
+    let m;
+    const fence = /```(?:json)?\s*([\s\S]*?)```/gi;
+    while ((m = fence.exec(s0))) cands.push(m[1]);
+    // tableaux « [{ … }] » repérés dans le texte, du dernier au premier (un préambule bavard est ignoré)
+    const starts = []; const re = /\[\s*\{/g;
+    while ((m = re.exec(s0))) starts.push(m.index);
+    for (let i = starts.length - 1; i >= 0; i--) { const end = matchBracket(s0, starts[i]); if (end > 0) cands.push(s0.slice(starts[i], end + 1)); }
+    for (const c of cands) {
+      const t = c.trim(); if (!t) continue;
+      for (const u of [t, sanitizeJson(t)]) { try { const v = unwrap(JSON.parse(u)); if (v.length) return v; } catch (e) { /* suivant */ } }
+    }
+    // réponse tronquée : on récupère chaque carte complète, à partir de la première qui ressemble à une carte
+    const k = s0.search(/\{\s*"(niveau|level|titre|title)"/);
+    return recoverObjects(sanitizeJson(k >= 0 ? s0.slice(k) : s0));
+  }
   const LEVEL_MAP = { anecdote: 'anecdote', anecdotes: 'anecdote', simple: 'simple', facile: 'simple', easy: 'simple', moyen: 'moyen', moyenne: 'moyen', intermediaire: 'moyen', medium: 'moyen', complexe: 'complexe', complex: 'complexe', avance: 'complexe', difficile: 'complexe', hard: 'complexe', brut: 'brut' };
+  function fuzzyLevel(n) {
+    if (!n) return '';
+    if (/anecdot/.test(n)) return 'anecdote';
+    if (/simpl|facil|easy|basi/.test(n)) return 'simple';
+    if (/moy|interm|medium/.test(n)) return 'moyen';
+    if (/compl|avanc|diffic|expert|hard/.test(n)) return 'complexe';
+    return '';
+  }
   function clean(s, multi) {
     s = String(s || '').replace(/\r/g, '').replace(/\*\*|__/g, '').replace(/^#+\s*/gm, '');
     if (!multi) return s.replace(/\s+/g, ' ').trim();
@@ -676,9 +774,10 @@
   function toCard(x, ctx) {
     if (!x || typeof x !== 'object') return null;
     const g = function () { for (let i = 0; i < arguments.length; i++) { const v = x[arguments[i]]; if (typeof v === 'string' && v.trim()) return v.trim(); } return ''; };
-    const level = LEVEL_MAP[norm(g('niveau', 'level', 'difficulte', 'difficulty'))] || '';
-    const title = clean(g('titre', 'title')).replace(/^["«\s]+|["»\s]+$/g, '').replace(/[.\s]+$/, '').slice(0, 120);
-    const text = clean(g('texte', 'text', 'contenu', 'content', 'body'), true);
+    const lvRaw = norm(g('niveau', 'level', 'difficulte', 'difficulty', 'niveau_de_difficulte'));
+    const level = LEVEL_MAP[lvRaw] || fuzzyLevel(lvRaw) || ctx.fallbackLevel || '';
+    const title = clean(g('titre', 'title', 'nom', 'heading')).replace(/^["«\s]+|["»\s]+$/g, '').replace(/[.\s]+$/, '').slice(0, 120);
+    const text = clean(g('texte', 'text', 'contenu', 'content', 'body', 'corps', 'description'), true);
     if (!level || title.length < 4 || text.length < 80) return null;
     const card = {
       id: uid(), created: Date.now(),
@@ -694,41 +793,59 @@
     return card;
   }
 
-  // ---------------------------------------------------------------- génération
-  let lastStatus = { state: 'idle', at: Date.now() };
-  function status(s) { lastStatus = Object.assign({ at: Date.now() }, s); emit('status', lastStatus); }
+  // ---------------------------------------------------------------- génération (deux voies en parallèle)
+  const laneStatus = { light: { state: 'idle', lane: 'light', at: Date.now() }, strong: { state: 'idle', lane: 'strong', at: Date.now() } };
+  function status(s) {
+    const lane = s.lane === 'strong' ? 'strong' : 'light';
+    laneStatus[lane] = Object.assign({ at: Date.now() }, s, { lane });
+    emit('status', laneStatus[lane]);
+  }
+  function dailyBlocked(ms, chain, lim) {
+    const reset = nextReset();
+    return chain.length > 0 && chain.every((m) => { const x = mget(ms, m); return x.bad || x.n >= (+lim.rpd || 1) || (x.blockedUntil || 0) >= reset - 3600000; });
+  }
 
   async function plan(S, ctx) {
+    const lane = (ctx && ctx.lane) || 'light';
     const c = await unreadCounts();
     const target = clamp(+S.buffer || 16, 6, 60);
-    if (!S.apiKey || S.eco) return (c.ai + c.brut) < target ? { kind: 'eco' } : { kind: 'idle', reason: 'full' };
+    if (!S.apiKey || S.eco) {
+      if (lane !== 'light') return { kind: 'idle', reason: 'full' };
+      return (c.ai + c.brut) < target ? { kind: 'eco' } : { kind: 'idle', reason: 'full' };
+    }
     const focus = LEVELS.indexOf(S.focus) >= 0 ? S.focus : '';
     const mix = focus ? { [focus]: 1 } : (S.mix || DEFAULTS.mix);
     const sumW = LEVELS.reduce((a, l) => a + (+mix[l] || 0), 0);
     if (!sumW) return { kind: 'idle', reason: 'nomix' };
-    const have = focus ? (c[focus] || 0) : c.ai;
-    if (have >= target) return { kind: 'idle', reason: 'full' };
-    const def = {}; LEVELS.forEach((l) => { def[l] = (+mix[l] || 0) / sumW * target - (c[l] || 0); });
+    const share = (l) => (+mix[l] || 0) / sumW * target;
     const ms = await mstate(); const ch = await chains(S);
     const lightM = firstUsable(ms, ch.light, S.limits.light);
     const strongM = firstUsable(ms, ch.strong, S.limits.strong);
     const lv = LIGHT_LEVELS.filter((l) => (+mix[l] || 0) > 0);
-    const lightDef = lv.length ? Math.max.apply(null, lv.map((l) => def[l])) : -Infinity;
-    // au démarrage, d'abord des cartes légères (plus rapides) ; ensuite on alterne selon les manques
-    const wantStrong = (+mix.complexe || 0) > 0 && def.complexe >= 1 && !(ctx && ctx.noStrong) &&
-      (!lv.length || !lightM || lightDef <= 0 || (c.ai >= 4 && def.complexe >= lightDef));
-    if (wantStrong) {
+
+    if (lane === 'strong') {
+      if (!((+mix.complexe || 0) > 0) || (ctx && ctx.noStrong)) return { kind: 'idle', reason: 'full' };
+      if (share('complexe') - (c.complexe || 0) < 1) return { kind: 'idle', reason: 'full' };
       if (strongM) return { kind: 'strong', levels: { complexe: 2 } };
       const until = soonest(ms, ch.strong, S.limits.strong);
       if (until && until - Date.now() < 120000) return { kind: 'wait', ms: until - Date.now() + 500 };
       if (S.complexFallback === 'light' && lightM) return { kind: 'light', levels: { complexe: 2 } };
+      return { kind: 'idle', reason: 'strong-wait', until };
     }
-    if (!lv.length) return { kind: 'idle', reason: 'strong-wait', until: soonest(ms, ch.strong, S.limits.strong) };
+
+    // voie légère : anecdotes, simples, moyennes
+    if (!lv.length) return { kind: 'idle', reason: 'full' };
+    const strongStuck = (+mix.complexe || 0) > 0 && !strongM && S.complexFallback !== 'light';
+    const lightTarget = strongStuck ? target : lv.reduce((a, l) => a + share(l), 0);
+    const lightHave = lv.reduce((a, l) => a + (c[l] || 0), 0);
+    if (lightHave >= lightTarget - 0.5) return { kind: 'idle', reason: 'full' };
     if (!lightM) {
       const until = soonest(ms, ch.light, S.limits.light);
       if (until && until - Date.now() < 120000) return { kind: 'wait', ms: until - Date.now() + 500 };
-      return (c.ai + c.brut) < target ? { kind: 'eco', reason: 'quota', until } : { kind: 'idle', reason: 'light-wait', until };
+      const reason = dailyBlocked(ms, ch.light, S.limits.light) ? 'quota' : 'busy';
+      return (c.ai + c.brut) < target ? { kind: 'eco', reason, until } : { kind: 'idle', reason: reason === 'quota' ? 'light-wait' : 'light-busy', until };
     }
+    const def = {}; lv.forEach((l) => { def[l] = share(l) - (c[l] || 0); });
     let want = lv.filter((l) => def[l] > 0).sort((a, b) => def[b] - def[a]).slice(0, 3);
     if (!want.length) want = lv.slice().sort((a, b) => (+mix[b] || 0) - (+mix[a] || 0)).slice(0, 2);
     const levels = {};
@@ -736,43 +853,60 @@
     return { kind: 'light', levels };
   }
 
-  async function genAI(S, kind, levels, signal) {
+  async function genAI(S, kind, levels, signal, say) {
     const lim = S.limits[kind === 'strong' ? 'strong' : 'light'];
     const ch = await chains(S);
     const model = firstUsable(await mstate(), kind === 'strong' ? ch.strong : ch.light, lim);
     if (!model) return { kind: 'blocked' };
-    await waitTurn(model, lim, signal);
+    await waitTurn(model, lim, signal, say);
     if (signal.aborted) throw new ApiErr('aborted', 'Arrêté');
-    status({ state: 'search', kind, model });
+    say({ state: 'search', kind, model });
     const got = await pickArticle(S, kind === 'strong' ? 'strong' : 'light', signal);
     if (!got) return { kind: 'noarticle' };
     const theme = got.theme, sub = got.sub, art = got.art, rec = got.rec;
-    const ck = chunk(got.secs, rec.next || 0, kind === 'strong' ? 11000 : 7000);
+    const ck = chunk(got.secs, rec.next || 0, kind === 'strong' ? 10000 : 6000);
     const prompt = buildPrompt({ theme, sub, levels, previous: rec.titles || [], art: Object.assign({}, art, { text: ck.text, part: ck.label }) });
-    status({ state: 'gen', model, kind, title: art.title, theme: theme.name, sub: sub.name });
+    const wanted = []; LEVELS.forEach((l) => { for (let i = 0; i < (levels[l] || 0); i++) wanted.push(l); });
+    say({ state: 'gen', model, kind, title: art.title, theme: theme.name, sub: sub.name });
     const t0 = Date.now();
-    let res;
-    try {
-      res = await callGemini(S, model, prompt, { maxTokens: kind === 'strong' ? 8192 : 3072, temperature: 0.7, signal });
-    } catch (e) {
-      if (e.kind !== 'aborted' && e.kind !== 'net') await handleErr(model, e);
-      throw e;
+    let res = null;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        res = await callGemini(S, model, prompt, { maxTokens: kind === 'strong' ? 12288 : 6144, temperature: 0.7, signal, timeout: kind === 'strong' ? 150000 : 90000 });
+        break;
+      } catch (e) {
+        if (e.kind === 'aborted' || e.kind === 'net') throw e;
+        // réglage refusé (JSON strict ou réflexion) : on renvoie aussitôt la même demande sans ce réglage
+        if ((e.kind === 'thinking' || e.kind === 'json') && attempt < 2) { await handleErr(model, e); continue; }
+        // saturation passagère : un second essai 2 s plus tard passe souvent
+        if (e.kind === 'overload' && attempt === 0 && !/délai/i.test(e.message)) {
+          await sleep(1500 + Math.random() * 1500, signal);
+          if (signal.aborted) throw new ApiErr('aborted', 'Arrêté');
+          continue;
+        }
+        await handleErr(model, e);
+        throw e;
+      }
     }
     await noteCall(model, res.usage);
-    const cards = parseCards(res.text).map((x) => toCard(x, { theme, sub, art, model, origin: 'ia' })).filter(Boolean);
+    const cards = parseCards(res.text).map((x, i) => toCard(x, { theme, sub, art, model, origin: 'ia', fallbackLevel: wanted[i] || wanted[0] })).filter(Boolean);
     const added = await addCards(cards);
     rec.uses = (rec.uses || 0) + 1; rec.next = ck.next; rec.exhausted = ck.next >= ck.total; rec.at = Date.now();
     rec.theme = theme.id; rec.sub = sub.id;
     rec.titles = (rec.titles || []).concat(added.map((x) => x.title)).slice(-24);
     await saveRec(rec, got.aliasKey);
     const dt = Math.round((Date.now() - t0) / 1000);
-    if (added.length) log(added.length + ' carte(s) · ' + modelName(model) + ' · ' + art.title + ' (' + dt + ' s)');
-    else log('Réponse inexploitable de ' + modelName(model) + ' pour ' + art.title + (res.finish ? ' (' + res.finish + ')' : ''), 'warn');
+    if (added.length) {
+      log(added.length + ' carte(s) · ' + modelName(model) + ' · ' + art.title + ' (' + dt + ' s)' + (res.finish === 'MAX_TOKENS' ? ' — réponse coupée' : ''));
+    } else {
+      log('Réponse illisible de ' + modelName(model) + ' pour ' + art.title + ' (' + (res.finish || '?') + ') : « ' + excerpt(res.text) + ' »', 'warn');
+      await kvSet('lastRaw', { at: Date.now(), model, finish: res.finish || '', title: art.title, text: String(res.text || '').slice(0, 6000) });
+    }
     return { kind: 'ok', n: added.length };
   }
 
-  async function genEco(S, signal, p) {
-    status(p && p.reason === 'quota' ? { state: 'eco-quota', until: p.until || 0 } : { state: 'eco' });
+  async function genEco(S, signal, p, say) {
+    say(p && p.reason === 'quota' ? { state: 'eco-quota', until: p.until || 0 } : p && p.reason === 'busy' ? { state: 'eco-busy', until: p.until || 0 } : { state: 'eco' });
     const got = await pickArticle(S, 'eco', signal);
     if (!got) return { kind: 'noarticle' };
     const theme = got.theme, sub = got.sub, art = got.art, rec = got.rec;
@@ -794,65 +928,84 @@
     return added.length ? { kind: 'ok', n: added.length } : { kind: 'noarticle' };
   }
 
-  function withLock(fn) {
+  function withLock(lane, fn) {
     try {
-      if (G.navigator && G.navigator.locks && G.navigator.locks.request) return G.navigator.locks.request('pepites-engine', () => fn());
+      if (G.navigator && G.navigator.locks && G.navigator.locks.request) return G.navigator.locks.request('pepites-' + lane, () => fn());
     } catch (e) { /* verrous indisponibles */ }
     return fn();
   }
 
-  let running = false, ctl = null;
-  async function refill(opts) {
-    opts = opts || {};
-    if (running) return 'busy';
-    running = true; ctl = new AbortController();
-    const signal = ctl.signal;
-    const t0 = Date.now(); let steps = 0, errors = 0, misses = 0, strongMiss = 0, result = 'idle';
+  const lanes = { light: { running: false, ctl: null }, strong: { running: false, ctl: null } };
+  const RELAY = ['quota-day', 'quota-min', 'overload', 'empty', 'json', 'thinking', 'model'];
+  async function runLane(lane, opts) {
+    const L = lanes[lane];
+    if (L.running) return 'busy';
+    L.running = true; L.ctl = new AbortController();
+    const signal = L.ctl.signal;
+    const say = (x) => status(Object.assign({}, x, { lane }));
+    const t0 = Date.now(); let steps = 0, errors = 0, misses = 0, netErr = 0, result = 'idle';
     try {
       while (!signal.aborted) {
         if (steps >= (opts.maxSteps || 40) || Date.now() - t0 > (opts.budgetMs || 20 * 60000)) { result = 'budget'; break; }
-        if (G.navigator && G.navigator.onLine === false) { status({ state: 'offline' }); result = 'offline'; break; }
+        if (G.navigator && G.navigator.onLine === false) { say({ state: 'offline' }); result = 'offline'; break; }
         const S = await getSettings(true);
         const fatal = await kvGet('fatal');
-        if (fatal && S.apiKey && fatal.key === S.apiKey && !S.eco) { status({ state: 'fatal', kind: fatal.kind, message: fatal.message }); result = 'fatal'; break; }
-        const p = await plan(S, { noStrong: strongMiss >= 2 });
-        if (p.kind === 'idle') { status({ state: 'idle', reason: p.reason, until: p.until || 0 }); result = 'idle'; break; }
-        if (p.kind === 'wait') { status({ state: 'wait', ms: p.ms }); await sleep(Math.min(p.ms, 120000), signal); continue; }
+        if (fatal && S.apiKey && fatal.key === S.apiKey && !S.eco) { say({ state: 'fatal', kind: fatal.kind, message: fatal.message }); result = 'fatal'; break; }
+        const p = await plan(S, { lane, noStrong: lane === 'strong' && misses >= 2 });
+        if (p.kind === 'idle') { say({ state: 'idle', reason: p.reason, until: p.until || 0 }); result = 'idle'; break; }
+        if (p.kind === 'wait') { say({ state: 'wait', reason: 'busy', ms: p.ms }); await sleep(Math.min(p.ms, 120000), signal); continue; }
         let r = null;
         try {
-          r = await withLock(() => (p.kind === 'eco' ? genEco(S, signal, p) : genAI(S, p.kind, p.levels, signal)));
+          r = await withLock(lane, () => (p.kind === 'eco' ? genEco(S, signal, p, say) : genAI(S, p.kind, p.levels, signal, say)));
         } catch (e) {
           const k = e && e.kind;
           if (k === 'aborted') { result = 'stopped'; break; }
-          if (k === 'net') { status({ state: 'offline', message: e.message }); log(e.message, 'warn'); result = 'offline'; break; }
+          if (k === 'net') {
+            // coupure passagère (téléphone en veille, changement de réseau…) : on réessaie avant d'abandonner
+            netErr++;
+            log(e.message + (netErr < 3 ? ' — nouvel essai dans 10 s' : ''), 'warn');
+            if (netErr >= 3) { say({ state: 'offline', message: e.message }); result = 'offline'; break; }
+            await sleep(10000, signal); continue;
+          }
           if (k === 'key' || k === 'region') {
             const f = { kind: k, message: e.message, key: S.apiKey, at: Date.now() };
             await kvSet('fatal', f);
-            status({ state: 'fatal', kind: k, message: e.message });
+            say({ state: 'fatal', kind: k, message: e.message });
             log((k === 'key' ? 'Clé API refusée : ' : 'Accès refusé depuis cette région : ') + e.message, 'error');
             result = 'fatal'; break;
           }
-          if (k === 'config') { status({ state: 'idle', reason: 'nothemes' }); result = 'idle'; break; }
+          if (k === 'config') { say({ state: 'idle', reason: 'nothemes' }); result = 'idle'; break; }
+          if (RELAY.indexOf(k) >= 0) continue; // le modèle suivant prend le relais aussitôt
           errors++;
-          if (['quota-day', 'quota-min', 'overload', 'json', 'model'].indexOf(k) < 0) log('Erreur : ' + ((e && e.message) || e), 'warn');
-          if (errors >= 5) { status({ state: 'error', message: (e && e.message) || String(e) }); result = 'error'; break; }
-          if (k !== 'json' && k !== 'model' && k !== 'quota-day') await sleep(k === 'quota-min' ? 2000 : 4000, signal);
+          log('Erreur : ' + ((e && e.message) || e), 'warn');
+          if (errors >= 5) { say({ state: 'error', message: (e && e.message) || String(e) }); result = 'error'; break; }
+          await sleep(k === 'wiki' ? 15000 : 4000, signal);
           continue;
         }
-        if (!r || r.kind === 'noarticle') {
-          if (p.kind === 'strong' && ++strongMiss >= 2) log('Pas d’article assez long pour une carte complexe : niveaux plus légers en attendant', 'warn');
-          if (++misses >= 4) { status({ state: 'error', message: 'Aucun article exploitable trouvé : vérifie tes thèmes.' }); result = 'error'; break; }
+        netErr = 0;
+        if (!r || r.kind === 'noarticle' || r.kind === 'blocked') {
+          if (++misses >= 4) {
+            if (lane === 'light' && r && r.kind === 'noarticle') say({ state: 'error', message: 'Aucun article exploitable trouvé : vérifie tes thèmes.' });
+            result = 'idle'; break;
+          }
           continue;
         }
-        if (r.kind === 'blocked') { if (++misses >= 4) break; continue; }
         steps++; misses = 0; errors = Math.max(0, errors - 1);
       }
     } finally {
-      running = false; ctl = null;
+      L.running = false; L.ctl = null;
     }
     return result;
   }
-  function stop() { if (ctl) ctl.abort(); }
+  async function refill(opts) {
+    opts = opts || {};
+    const rs = await Promise.all([runLane('light', opts), runLane('strong', opts)]);
+    if (rs.indexOf('fatal') >= 0) return 'fatal';
+    if (rs.indexOf('offline') >= 0) return 'offline';
+    if (rs[0] === 'busy' && rs[1] === 'busy') return 'busy';
+    return rs[0] === 'busy' ? rs[1] : rs[0];
+  }
+  function stop() { Object.keys(lanes).forEach((k) => { if (lanes[k].ctl) lanes[k].ctl.abort(); }); }
 
   // ---------------------------------------------------------------- « terrier de lapin », import, export
   async function rabbitFrom(card) {
@@ -920,12 +1073,12 @@
 
   G.Pepites = {
     VERSION, LEVELS, LABEL, DEFAULTS,
-    on, emit, log, getLog, status: () => lastStatus,
+    on, emit, log, getLog, status: () => laneStatus.light, statuses: () => laneStatus,
     getSettings, saveSettings, setKey, allThemes, activeThemes, getWeights, nudge, kvGet, kvSet,
     cards: { unread, saved, history, get: cardGet, put: cardPut, del: cardDel, markSeen, setSaved, counts: unreadCounts, all: cardsAll, add: addCards },
-    refill, stop, isRunning: () => running,
+    refill, stop, isRunning: () => lanes.light.running || lanes.strong.running,
     listModels, testKey, chains, mstate, mget, quotaDay, nextReset, modelName, fmtTime,
-    parseCards, sections, chunk, buildPrompt, promptTemplate, toCard, classify, plan, norm,
+    parseCards, sections, chunk, buildPrompt, promptTemplate, toCard, classify, plan, norm, thinkingFor,
     rabbitFrom, importCards, exportCards, stats, clearAll
   };
 })(typeof self !== 'undefined' ? self : globalThis);
