@@ -19,6 +19,12 @@ Ne mets jamais ta clé API dans ce dépôt : elle se colle uniquement dans l'app
 
 Remplace les fichiers modifiés dans le dépôt et change `VERSION` en haut de `sw.js`. L'appli propose « Mettre à jour » à la prochaine ouverture.
 
+## Adapter les cartes à tes goûts
+
+- **Niveau par thème** (Thèmes › touche un thème › Mon niveau) : débutant, curieux ou expert. En « expert », l'IA ne t'explique jamais les bases du domaine. Opéra & chant est réglé sur « expert » par défaut.
+- **Avis sur les cartes** : « Plus de ça » et « Moins » ouvrent une petite fenêtre avec des motifs en un tap (trop facile, jargon pas expliqué…) et un commentaire facultatif. Tes derniers commentaires sur un thème sont glissés dans les consignes de l'IA pour ce thème.
+- **Réglages › Mes retours** : copie tes avis (bilan par thème et par niveau, motifs, commentaires) pour les envoyer à Claude, qui pourra retoucher les thèmes, les articles et les consignes.
+
 ## Importer des cartes (Qwen, Gemini, autre IA)
 
 Réglages › Données › « Copier les consignes pour une IA » donne le texte à coller dans n'importe quelle IA avec un article. Colle ensuite sa réponse (un tableau JSON) dans « Importer ». Format accepté :

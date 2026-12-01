@@ -8,7 +8,7 @@
 (function (G) {
   'use strict';
 
-  const VERSION = '1.1.0';
+  const VERSION = '1.2.0';
   const LEVELS = ['anecdote', 'simple', 'moyen', 'complexe'];
   const LIGHT_LEVELS = ['anecdote', 'simple', 'moyen'];
   const LABEL = { anecdote: 'Anecdote', simple: 'Simple', moyen: 'Moyen', complexe: 'Complexe', brut: 'Wikipédia brut' };
@@ -32,7 +32,10 @@
     themesOff: [],
     subsOff: [],
     custom: [],
-    focus: ''
+    focus: '',
+    useFeedback: true, // tes commentaires (+ / −) sont glissés dans les consignes de l'IA
+    askComment: true, // proposer un commentaire après « Plus de ça » / « Moins »
+    expertise: { opera: 'expert' } // ton niveau par thème : debutant | curieux | expert
   };
 
   const SCHEMA = {
@@ -105,6 +108,7 @@
     return m.length > 120 ? m.slice(0, 117) + '…' : m;
   }
   function fmtDur(ms) { const x = Math.round(ms / 1000); return x < 90 ? x + ' s' : Math.round(x / 60) + ' min'; }
+  function clip(t, n) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
   function excerpt(t) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > 140 ? t.slice(0, 140) + '…' : t; }
 
   class ApiErr extends Error {
@@ -256,6 +260,144 @@
     await kvSet('weights', w);
     return w;
   }
+
+  // ---------------------------------------------------------------- retours du lecteur (« Plus de ça » / « Moins » + commentaires)
+  const EXPERTISE = { debutant: 'Débutant', curieux: 'Curieux', expert: 'Expert' };
+  const FB_CHIPS = {
+    up: ['Passionnant', 'Bon niveau pour moi', "J'ai appris quelque chose", 'Belle histoire', 'Clair et bien écrit', 'Encore ce sujet'],
+    down: ['Trop facile', 'Trop pointu', 'Jargon pas expliqué', 'Pas une vraie anecdote', 'Plat, recopié de Wikipédia', 'Sujet sans intérêt', 'Douteux ou faux', 'Trop long']
+  };
+  // motifs qui valent pour tous les thèmes : rappelés à l'IA même quand elle écrit sur un autre thème
+  const FB_GENERAL = ['Jargon pas expliqué', 'Pas une vraie anecdote', 'Plat, recopié de Wikipédia', 'Douteux ou faux', 'Trop long', 'Belle histoire', 'Clair et bien écrit'];
+  const FB_MAX = 800;
+  function expertiseOf(S, themeId) { const v = ((S && S.expertise) || {})[themeId]; return EXPERTISE[v] ? v : 'curieux'; }
+  function themeLabel(S, c) {
+    const t = allThemes(S).find((x) => x.id === c.theme);
+    if (!t) return c.themeName || '';
+    const sb = (t.subs || []).find((x) => x.id === c.sub);
+    return t.name + (sb ? ' › ' + sb.name : '');
+  }
+  const fbTime = (e) => Math.max(e.at || 0, e.upd || 0);
+  async function fbList() { return (await kvGet('feedback')) || []; }
+  async function fbSave(list) { await kvSet('feedback', list.slice(-FB_MAX)); emit('feedback', list.length); }
+  function fbSnap(c) {
+    return {
+      title: clip(c.title, 160), level: c.level || '', theme: c.theme || '', sub: c.sub || '', themeName: c.themeName || '',
+      model: c.model || '', origin: c.origin || '',
+      src: c.src ? { title: c.src.title || '', url: c.src.url || '', lang: c.src.lang || '' } : null,
+      excerpt: clip(c.text, 320)
+    };
+  }
+  function fbLine(S, e) {
+    const c = e.card || {};
+    const where = [themeLabel(S, c), LABEL[c.level] ? LABEL[c.level].toLowerCase() : ''].filter(Boolean).join(', ');
+    const why = (e.chips || []).map((x) => x.toLowerCase()).concat(e.text ? ['« ' + clip(e.text, 220) + ' »'] : []).join(' ; ');
+    return (e.vote > 0 ? 'A aimé' : "N'a pas aimé") + ' « ' + clip(c.title, 90) + ' »' + (where ? ' (' + where + ')' : '') + (why ? ' : ' + why : '');
+  }
+  // Retours glissés dans la consigne : les derniers commentaires sur ce thème (même sous-thème d'abord),
+  // puis les motifs généraux signalés ailleurs (jargon, fausses anecdotes…).
+  async function fbForPrompt(S, theme, sub) {
+    const list = (await fbList()).filter((e) => e.card && (e.text || (e.chips && e.chips.length)));
+    if (!list.length || !theme) return [];
+    const recent = list.slice().sort((a, b) => fbTime(b) - fbTime(a));
+    const sid = sub ? sub.id : '';
+    const same = recent.filter((e) => e.card.theme === theme.id).sort((a, b) => (b.card.sub === sid) - (a.card.sub === sid));
+    const lines = same.slice(0, 6).map((e) => fbLine(S, e));
+    const up = {}, down = {};
+    recent.filter((e) => e.card.theme !== theme.id).slice(0, 60).forEach((e) => (e.chips || []).forEach((x) => {
+      if (FB_GENERAL.indexOf(x) < 0) return; const m = e.vote > 0 ? up : down; m[x] = (m[x] || 0) + 1;
+    }));
+    const fmt = (m) => Object.keys(m).sort((a, b) => m[b] - m[a]).slice(0, 4).map((x) => x.toLowerCase() + (m[x] > 1 ? ' (×' + m[x] + ')' : '')).join(', ');
+    const parts = [];
+    if (Object.keys(down).length) parts.push('il a reproché : ' + fmt(down));
+    if (Object.keys(up).length) parts.push('il a apprécié : ' + fmt(up));
+    if (parts.length) lines.push("Sur d'autres thèmes, " + parts.join(' ; ') + '.');
+    return lines;
+  }
+  async function fbExport(opts) {
+    opts = opts || {};
+    const S = await getSettings(); const since = (await kvGet('fbExportedAt')) || 0;
+    let list = (await fbList()).slice().sort((a, b) => fbTime(b) - fbTime(a));
+    if (opts.onlyNew) list = list.filter((e) => fbTime(e) > since);
+    const d = (t) => new Date(t).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const up = list.filter((e) => e.vote > 0), down = list.filter((e) => e.vote < 0);
+    const L = ['Pépites ' + VERSION + ' — mes retours' + (opts.onlyNew && since ? ' depuis le ' + d(since) : '') + ' : ' + down.length + ' négatif(s), ' + up.length + ' positif(s).'];
+    if (!list.length) return L.join('\n');
+    const exp = allThemes(S).filter((t) => expertiseOf(S, t.id) !== 'curieux').map((t) => t.name + ' : ' + EXPERTISE[expertiseOf(S, t.id)].toLowerCase());
+    L.push('Réglages : mélange ' + LEVELS.map((l) => LABEL[l].toLowerCase() + ' ' + ((S.mix || {})[l] || 0)).join(', ') +
+      ' · niveau par thème : ' + (exp.length ? exp.join(', ') : 'partout « curieux »') + ' · retours utilisés par l’IA : ' + (S.useFeedback === false ? 'non' : 'oui') + '.');
+    const tally = (key) => {
+      const m = {};
+      list.forEach((e) => { const k = key(e); if (!k) return; m[k] = m[k] || [0, 0]; m[k][e.vote > 0 ? 0 : 1]++; });
+      return Object.keys(m).sort((a, b) => (m[b][0] + m[b][1]) - (m[a][0] + m[a][1])).map((k) => k + ' ' + m[k][0] + '+ / ' + m[k][1] + '−').join(' · ');
+    };
+    L.push('Par thème : ' + tally((e) => { const c = e.card || {}; const t = allThemes(S).find((x) => x.id === c.theme); return t ? t.name : (c.themeName || c.theme || '?'); }));
+    L.push('Par niveau : ' + tally((e) => LABEL[(e.card || {}).level] || ''));
+    const cc = {};
+    list.forEach((e) => (e.chips || []).forEach((x) => { const k = (e.vote > 0 ? '+ ' : '− ') + x; cc[k] = (cc[k] || 0) + 1; }));
+    const top = Object.keys(cc).sort((a, b) => cc[b] - cc[a]).slice(0, 8);
+    if (top.length) L.push('Motifs : ' + top.map((k) => k + ' ×' + cc[k]).join(' · '));
+    const block = (title, arr) => {
+      if (!arr.length) return;
+      L.push('', '== ' + title + ' ==');
+      arr.forEach((e, i) => {
+        const c = e.card || {};
+        L.push((i + 1) + '. « ' + c.title + ' » — ' + [themeLabel(S, c), LABEL[c.level] || c.level, c.model ? modelName(c.model) : (c.origin === 'brut' ? 'extrait brut' : '')].filter(Boolean).join(' · ') + ' — ' + d(fbTime(e)));
+        if (e.chips && e.chips.length) L.push('   Motifs : ' + e.chips.join(', '));
+        if (e.text) L.push('   Commentaire : ' + clip(e.text, 600));
+        if (c.excerpt) L.push('   Début : ' + c.excerpt);
+        if (c.src && c.src.title) L.push('   Source : ' + c.src.title + (c.src.lang === 'en' ? ' (Wikipédia en anglais)' : ''));
+      });
+    };
+    block('NÉGATIFS (« Moins »)', down);
+    block('POSITIFS (« Plus de ça »)', up);
+    return L.join('\n');
+  }
+  const feedback = {
+    chips: FB_CHIPS,
+    async all() { return (await fbList()).slice().sort((a, b) => fbTime(b) - fbTime(a)); },
+    async get(id) { return (await fbList()).find((x) => x.id === id) || null; },
+    // un seul avis par carte ; revoter dans le même sens garde le commentaire, changer de sens le remet à zéro
+    async vote(card, v) {
+      v = v > 0 ? 1 : -1;
+      const list = await fbList(); const i = list.findIndex((x) => x.id === card.id);
+      const prev = i >= 0 ? list[i] : null;
+      const e = prev && prev.vote === v ? Object.assign({}, prev, { card: fbSnap(card) })
+        : { id: card.id, vote: v, chips: [], text: '', at: Date.now(), card: fbSnap(card) };
+      if (i >= 0) list.splice(i, 1);
+      list.push(e);
+      await fbSave(list);
+      return { entry: e, changed: !prev || prev.vote !== v, previous: prev ? prev.vote : 0 };
+    },
+    async note(id, o) {
+      const list = await fbList(); const e = list.find((x) => x.id === id);
+      if (!e) return null;
+      const allowed = e.vote > 0 ? FB_CHIPS.up : FB_CHIPS.down;
+      const chips = ((o && o.chips) || []).filter((x) => allowed.indexOf(x) >= 0);
+      const text = String((o && o.text) || '').trim().slice(0, 600);
+      if (chips.join('|') === (e.chips || []).join('|') && text === (e.text || '')) return e;
+      e.chips = chips; e.text = text; e.upd = Date.now();
+      await fbSave(list);
+      return e;
+    },
+    async remove(id) {
+      const list = await fbList(); const i = list.findIndex((x) => x.id === id);
+      if (i < 0) return null;
+      const e = list.splice(i, 1)[0]; await fbSave(list); return e;
+    },
+    async clear() { await kvSet('feedback', []); await kvSet('fbExportedAt', 0); emit('feedback', 0); },
+    async stats() {
+      const list = await fbList(); const since = (await kvGet('fbExportedAt')) || 0;
+      return {
+        total: list.length, up: list.filter((x) => x.vote > 0).length, down: list.filter((x) => x.vote < 0).length,
+        commented: list.filter((x) => x.text || (x.chips && x.chips.length)).length,
+        fresh: list.filter((x) => fbTime(x) > since).length, since
+      };
+    },
+    async markExported() { await kvSet('fbExportedAt', Date.now()); emit('feedback', -1); },
+    exportText: fbExport,
+    forPrompt: fbForPrompt
+  };
 
   // ---------------------------------------------------------------- quotas Google (remise à zéro à minuit, heure du Pacifique)
   function ptParts(d) {
@@ -638,32 +780,58 @@
 
   // ---------------------------------------------------------------- consignes et lecture des réponses
   const LEVEL_DEF = {
-    anecdote: 'anecdote : un fait surprenant ou une petite histoire vraie racontée dans le texte. Rien à « comprendre », juste à savourer. 45 à 75 mots.',
+    anecdote: "anecdote : un fait surprenant ou une petite histoire vraie racontée dans le texte : une découverte, une erreur, un record, une coïncidence, le destin d'une personne… Jamais la description d'un mécanisme technique. Rien à « comprendre », juste à savourer. 45 à 75 mots.",
     simple: 'simple : une seule idée claire, avec un exemple concret tiré du texte, compréhensible sans aucune connaissance préalable. 60 à 95 mots.',
     moyen: "moyen : une idée qui demande un peu de contexte : ce que c'est, pourquoi c'est ainsi, et une limite ou une nuance présente dans le texte. 90 à 140 mots.",
     complexe: 'complexe : une notion qui se construit en plusieurs étapes (constat, mécanisme, puis nuance, débat ou critique présents dans le texte), en expliquant au passage le vocabulaire technique. 140 à 200 mots.'
   };
+  // Lecteur expert du domaine : les niveaux règlent la longueur et la profondeur, jamais un retour aux bases.
+  const LEVEL_DEF_EXPERT = {
+    anecdote: "anecdote : un fait surprenant ou une petite histoire vraie racontée dans le texte, de préférence peu connue même des professionnels du domaine. Jamais une définition. 45 à 75 mots.",
+    simple: 'simple : une seule idée précise et peu connue, avec un exemple concret tiré du texte, dite simplement mais sans rappeler les bases du domaine. 60 à 95 mots.',
+    moyen: "moyen : une idée qui demande du contexte : ce que c'est, pourquoi c'est ainsi, et une nuance présente dans le texte, au niveau d'un praticien. 90 à 140 mots.",
+    complexe: "complexe : une notion approfondie qui se construit en plusieurs étapes (constat, mécanisme, puis nuance, débat ou critique présents dans le texte), au niveau d'un spécialiste. 140 à 200 mots."
+  };
+  function readerLine(exp, theme) {
+    const de = theme ? 'du domaine « ' + theme.name + ' »' : 'de ce sujet';
+    const le = theme ? 'le domaine « ' + theme.name + ' »' : 'ce sujet';
+    if (exp === 'expert') return 'Le lecteur est un professionnel ' + de + '. Quel que soit le niveau, ne lui explique jamais les bases : définitions, catégories, vocabulaire courant, faits connus de tout praticien. Cherche dans le texte ce qu\'un praticien expérimenté ignore souvent ou aimera redécouvrir : histoire précise, coulisses, cas particuliers, chiffres, débats. Si le texte ne contient que des généralités, écris moins de cartes.';
+    if (exp === 'debutant') return 'Le lecteur découvre ' + le + " : pars de ce qu'il connaît dans la vie courante et explique chaque terme technique avec des mots simples, une comparaison ou un exemple.";
+    return 'Le lecteur est curieux et cultivé, mais pas spécialiste ' + de + '.';
+  }
   function buildPrompt(o) {
     const lv = LEVELS.filter((l) => o.levels[l] > 0);
     const wanted = lv.map((l) => o.levels[l] + ' carte' + (o.levels[l] > 1 ? 's' : '') + ' de niveau « ' + l + ' »').join(', ');
     const prev = (o.previous || []).slice(-12);
+    const exp = EXPERTISE[o.expertise] ? o.expertise : 'curieux';
+    const defs = exp === 'expert' ? LEVEL_DEF_EXPERT : LEVEL_DEF;
+    const fb = (o.feedback || []).filter(Boolean);
     const L = [];
     L.push("Tu écris des « cartes de savoir » en français pour une appli de lecture rapide (dans l'esprit de Deepstash).");
     L.push('À partir du texte ci-dessous, écris exactement : ' + wanted + '.');
     L.push('');
+    L.push('Lecteur : ' + readerLine(exp, o.theme));
+    if (fb.length) {
+      L.push('');
+      L.push('Retours du lecteur sur des cartes déjà lues (tiens-en compte pour le niveau, le ton et le choix des idées, sans jamais les mentionner) :');
+      fb.forEach((x) => L.push('- ' + x));
+    }
+    L.push('');
     L.push('Niveaux :');
-    lv.forEach((l) => L.push('- ' + LEVEL_DEF[l]));
+    lv.forEach((l) => L.push('- ' + defs[l]));
     L.push('');
     L.push('Règles impératives :');
     L.push("1. N'utilise QUE les informations du texte. N'ajoute aucun fait, nom, date, chiffre ou citation absent du texte. Si la matière manque, écris moins de cartes plutôt que d'inventer.");
     L.push('2. Pas de citation entre guillemets, sauf une phrase recopiée mot pour mot du texte.');
     L.push('3. "titre" : accrocheur mais honnête, 4 à 12 mots ; il annonce l\'idée, pas seulement le nom du sujet. Pas de point final.');
-    L.push('4. "texte" : phrases courtes, vivantes et précises ; 1 à 3 paragraphes séparés par une ligne vide. Pas de listes, pas d\'émojis, pas de markdown. Ne parle ni « du texte », ni « de l\'article », ni de Wikipédia.');
-    L.push('5. "a_retenir" : une phrase de 8 à 20 mots qui condense l\'idée.');
-    L.push('6. "prudence" : si le texte signale un doute, une controverse, une légende ou un résultat contesté sur ce point, résume-le en une phrase ; sinon "".');
-    L.push('7. Chaque carte porte sur une idée différente' + (prev.length ? ', et différente des cartes déjà écrites sur ce sujet : ' + prev.map((t) => '« ' + t + ' »').join(' ; ') : '') + '.');
-    L.push('8. Écris en français, même si le texte est dans une autre langue.');
-    if (o.theme) L.push('9. Le lecteur suit le thème « ' + o.theme.name + (o.sub ? ' › ' + o.sub.name : '') + " » : privilégie les idées liées à ce thème quand le texte s'y prête, sans inventer de lien.");
+    L.push('4. "texte" : phrases courtes, vivantes et précises ; 1 à 3 paragraphes séparés par une ligne vide. Pas de listes, pas d\'émojis, pas de markdown. Ne parle ni « du texte », ni « de l\'article », ni de Wikipédia. Raconte et explique avec tes mots : ne paraphrase pas le texte phrase par phrase.');
+    L.push('5. Explique en quelques mots tout terme technique, nom savant (molécule, maladie, concept) ou nom propre peu connu dès sa première apparition' +
+      (exp === 'expert' && o.theme ? ', sauf le vocabulaire courant du domaine « ' + o.theme.name + ' »' : '') + ". Si une idée exige trop de prérequis pour tenir dans une carte, choisis-en une autre.");
+    L.push('6. "a_retenir" : une phrase de 8 à 20 mots qui condense l\'idée.');
+    L.push('7. "prudence" : si le texte signale un doute, une controverse, une légende ou un résultat contesté sur ce point, résume-le en une phrase ; sinon "".');
+    L.push('8. Chaque carte porte sur une idée différente' + (prev.length ? ', et différente des cartes déjà écrites sur ce sujet : ' + prev.map((t) => '« ' + t + ' »').join(' ; ') : '') + '.');
+    L.push('9. Écris en français, même si le texte est dans une autre langue.');
+    if (o.theme) L.push('10. Le lecteur suit le thème « ' + o.theme.name + (o.sub ? ' › ' + o.sub.name : '') + " » : privilégie les idées liées à ce thème quand le texte s'y prête, sans inventer de lien.");
     L.push('');
     L.push('Réponds uniquement avec un tableau JSON, sans aucun texte autour, de la forme :');
     L.push('[{"niveau":"' + (lv[0] || 'simple') + '","titre":"…","texte":"…","a_retenir":"…","prudence":""}]');
@@ -865,7 +1033,9 @@
     if (!got) return { kind: 'noarticle' };
     const theme = got.theme, sub = got.sub, art = got.art, rec = got.rec;
     const ck = chunk(got.secs, rec.next || 0, kind === 'strong' ? 10000 : 6000);
-    const prompt = buildPrompt({ theme, sub, levels, previous: rec.titles || [], art: Object.assign({}, art, { text: ck.text, part: ck.label }) });
+    const fb = S.useFeedback === false ? [] : await fbForPrompt(S, theme, sub);
+    const prompt = buildPrompt({ theme, sub, levels, previous: rec.titles || [], expertise: expertiseOf(S, theme.id), feedback: fb,
+      art: Object.assign({}, art, { text: ck.text, part: ck.label }) });
     const wanted = []; LEVELS.forEach((l) => { for (let i = 0; i < (levels[l] || 0); i++) wanted.push(l); });
     say({ state: 'gen', model, kind, title: art.title, theme: theme.name, sub: sub.name });
     const t0 = Date.now();
@@ -1079,6 +1249,7 @@
     refill, stop, isRunning: () => lanes.light.running || lanes.strong.running,
     listModels, testKey, chains, mstate, mget, quotaDay, nextReset, modelName, fmtTime,
     parseCards, sections, chunk, buildPrompt, promptTemplate, toCard, classify, plan, norm, thinkingFor,
+    feedback, EXPERTISE, expertiseOf,
     rabbitFrom, importCards, exportCards, stats, clearAll
   };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -173,6 +173,26 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
 .toast button{min-height:38px;padding:0 6px;border:0;background:none;color:#ffd98a;font-weight:700;cursor:pointer;white-space:nowrap}
 .viewer{position:fixed;inset:0;z-index:20;background:#000}
 .viewer .close{position:fixed;z-index:21;top:calc(10px + var(--st));right:12px;width:46px;height:46px;display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;cursor:pointer}
+/* avis « Plus de ça » / « Moins » et fenêtre de commentaire */
+.act[data-act=more][aria-pressed=true]{color:#7ee2a0}
+.act[data-act=less][aria-pressed=true]{color:#ffb36b}
+.act[data-act=more][aria-pressed=true] .ic,.act[data-act=less][aria-pressed=true] .ic{fill:none;stroke:currentColor;stroke-width:2.8}
+.sheet-bg{position:fixed;inset:0;z-index:24;background:rgba(0,0,0,.5)}
+.sheet{position:fixed;z-index:25;left:0;right:0;bottom:var(--kb,0px);width:100%;max-width:640px;margin:0 auto;max-height:calc(100% - var(--kb,0px) - var(--st) - 16px);overflow-y:auto;overscroll-behavior:contain;padding:8px 18px calc(14px + var(--sb));border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;background:var(--panel);box-shadow:0 -12px 40px rgba(0,0,0,.45);animation:sheetIn .2s ease-out;outline:none}
+.sheet .grab{width:42px;height:5px;margin:2px auto 10px;border-radius:9px;background:var(--line)}
+.sheet h2{display:flex;align-items:center;gap:10px;margin:0;font:600 21px/1.25 var(--serif)}
+.sheet h2 .ic{width:30px;height:30px;padding:5px;border-radius:50%;stroke-width:2.8}
+.sheet.up h2 .ic{background:rgba(126,226,160,.16);color:#7ee2a0}
+.sheet.down h2 .ic{background:rgba(255,179,107,.16);color:#ffb36b}
+.fb-card{margin:6px 0 0;color:var(--muted);font-size:14.5px;line-height:1.4}
+.fb-chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 2px}
+.sheet .lbl{margin-top:12px}
+.sheet textarea.input{font:16px/1.45 var(--sans);min-height:88px}
+.btn:disabled{opacity:.45;cursor:default}
+.sheet .row{justify-content:space-between;margin-bottom:0}
+@keyframes sheetIn{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+.th-lvl{flex-basis:100%;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.th-lvl .seg{margin:0 0 4px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 </style>
 </head>
@@ -198,6 +218,16 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
   <button class="pill" id="levelBtn" type="button" aria-haspopup="menu" aria-expanded="false"><span id="levelLbl">Tous niveaux</span><svg class="ic" style="width:18px;height:18px"><use href="#i-down"/></svg></button>
 </header>
 <div class="menu" id="levelMenu" role="menu" hidden></div>
+<div class="sheet-bg" id="fbBg" hidden></div>
+<section class="sheet" id="fbSheet" role="dialog" aria-modal="true" aria-labelledby="fbTitle" tabindex="-1" hidden>
+  <div class="grab" aria-hidden="true"></div>
+  <h2 id="fbTitle"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span id="fbTitleTxt">Qu'est-ce qui t'a plu ?</span></h2>
+  <p class="fb-card" id="fbCard"></p>
+  <div class="fb-chips" id="fbChips" role="group" aria-label="Motifs"></div>
+  <label class="lbl" for="fbText">En quelques mots <span class="muted small">(facultatif · tu peux dicter avec le micro du clavier)</span></label>
+  <textarea class="input" id="fbText" rows="3" maxlength="600"></textarea>
+  <div class="row"><button class="btn sm danger" id="fbUndo" type="button">Retirer mon avis</button><button class="btn primary" id="fbOk" type="button">Fermer</button></div>
+</section>
 
 <section class="view on" id="v-fil" aria-label="Fil de cartes"><div class="feed" id="feed"></div></section>
 
@@ -215,7 +245,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
 
 <section class="view" id="v-themes" aria-label="Thèmes"><div class="page">
   <h1>Thèmes</h1>
-  <p class="lead">Active ce qui t'intéresse ; touche un thème pour choisir ses sous-thèmes. « Plus de ça » et « Moins » sur les cartes ajustent aussi le dosage.</p>
+  <p class="lead">Active ce qui t'intéresse ; touche un thème pour choisir ses sous-thèmes et ton niveau (débutant, curieux ou expert). « Plus de ça » et « Moins » sur les cartes ajustent aussi le dosage.</p>
   <div id="themeList"></div>
   <div class="box">
     <h2>Ajouter un thème</h2>
@@ -275,6 +305,15 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
     <label class="switch"><span>Sources en anglais si besoin<small>Si l'article français est trop court, l'IA lit la version anglaise et écrit en français.</small></span><input type="checkbox" id="enFb"></label>
     <label class="switch"><span>Remplir la réserve en arrière-plan<small>Quand Chrome l'autorise (appli installée), quelques cartes se préparent même appli fermée.</small></span><input type="checkbox" id="bgFill"></label>
     <div class="mixrow"><label for="buffer">Réserve d'avance</label><input type="range" id="buffer" min="8" max="40" step="2"><output id="bufferOut"></output></div>
+  </div>
+  <div class="box">
+    <h2>Mes retours</h2>
+    <p class="muted small">Chaque « Plus de ça » ou « Moins » garde la carte, tes motifs et ton commentaire. Copie-les pour les envoyer à Claude : il pourra retoucher les thèmes, les articles choisis et les consignes.</p>
+    <p class="small" id="fbStats"></p>
+    <div class="row wrap"><button class="btn primary" id="fbCopyNew" type="button">Copier les nouveaux</button><button class="btn" id="fbCopyAll" type="button">Tout copier</button></div>
+    <label class="switch"><span>Adapter les cartes à mes retours<small>Tes derniers commentaires sur un thème sont glissés dans les consignes de l'IA pour ce thème.</small></span><input type="checkbox" id="fbUse"></label>
+    <label class="switch"><span>Proposer un commentaire après + et −<small>Désactivé, le vote seul ajuste le dosage des thèmes.</small></span><input type="checkbox" id="fbAsk"></label>
+    <div class="row"><button class="btn sm danger" id="fbClear" type="button">Effacer mes retours</button></div>
   </div>
   <div class="box">
     <h2>Données</h2>
@@ -383,7 +422,8 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
     return /^https:\/\//.test(s.url || '') ? '<a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + label + '</a>' : label;
   }
   function actBtn(act, icon, label, pressed) {
-    return '<button class="act" type="button" data-act="' + act + '"' + (act === 'save' ? ' aria-pressed="' + (pressed ? 'true' : 'false') + '"' : '') +
+    const tog = act === 'save' || act === 'more' || act === 'less';
+    return '<button class="act" type="button" data-act="' + act + '"' + (tog ? ' aria-pressed="' + (pressed ? 'true' : 'false') + '"' : '') +
       '><svg class="ic"><use href="#' + icon + '"/></svg><span>' + label + '</span></button>';
   }
   function cardEl(c) {
@@ -403,7 +443,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
       '</div>' +
       '<div class="actions">' +
         actBtn('save', 'i-heart', c.saved ? 'Gardée' : 'Garder', c.saved) + actBtn('speak', 'i-volume', 'Écouter') +
-        actBtn('more', 'i-plus', 'Plus de ça') + actBtn('less', 'i-minus', 'Moins') + actBtn('share', 'i-share', 'Partager') +
+        actBtn('more', 'i-plus', 'Plus de ça', votes.get(c.id) > 0) + actBtn('less', 'i-minus', 'Moins', votes.get(c.id) < 0) + actBtn('share', 'i-share', 'Partager') +
       '</div>';
     return el;
   }
@@ -632,8 +672,93 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
     copy(text, 'Carte copiée');
   }
   async function copy(text, okMsg) {
-    try { await navigator.clipboard.writeText(text); toast(okMsg || 'Copié'); } catch (e) { toast('Copie impossible ici'); }
+    try { await navigator.clipboard.writeText(text); toast(okMsg || 'Copié'); return true; } catch (e) { toast('Copie impossible ici'); return false; }
   }
+  // ------------------------------------------------------------ avis « Plus de ça » / « Moins » et commentaire
+  const votes = new Map();
+  async function loadVotes() { (await P.feedback.all()).forEach((e) => votes.set(e.id, e.vote)); }
+  function markVote(id) {
+    const v = votes.get(id) || 0;
+    $$('[data-id="' + cssId(id) + '"] [data-act="more"]').forEach((b) => b.setAttribute('aria-pressed', v > 0 ? 'true' : 'false'));
+    $$('[data-id="' + cssId(id) + '"] [data-act="less"]').forEach((b) => b.setAttribute('aria-pressed', v < 0 ? 'true' : 'false'));
+  }
+  const NUDGE = 0.35;
+  let fbCur = null;
+  function voteMsg(c, v) { return v > 0 ? 'Plus de « ' + topicName(c) + ' » à venir' : 'Moins de « ' + topicName(c) + ' »'; }
+  async function onVote(c, host, v) {
+    const r = await P.feedback.vote(c, v);
+    votes.set(c.id, v); markVote(c.id);
+    if (r.changed) {
+      // changer d'avis annule l'ajustement précédent
+      await P.nudge(c, v * NUDGE - (r.previous || 0) * NUDGE);
+      if (v > 0) P.rabbitFrom(c);
+    }
+    if (S.askComment === false) {
+      toast(voteMsg(c, v));
+      if (v < 0 && host.classList.contains('card')) goNext(host);
+      return;
+    }
+    openFb(c, host, r.entry);
+  }
+  function fbState() { return { chips: $$('#fbChips [aria-pressed="true"]').map((b) => b.dataset.chip), text: $('#fbText').value.trim() }; }
+  function fbLabel() { const st = fbState(); $('#fbOk').textContent = st.chips.length || st.text ? 'Enregistrer' : 'Fermer'; }
+  function placeSheet() {
+    const vv = window.visualViewport;
+    const kb = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+    $('#fbSheet').style.setProperty('--kb', kb + 'px');
+  }
+  if (window.visualViewport) { visualViewport.addEventListener('resize', placeSheet); visualViewport.addEventListener('scroll', placeSheet); }
+  function openFb(c, host, e) {
+    const up = e.vote > 0, sh = $('#fbSheet');
+    fbCur = { c, host, vote: e.vote };
+    sh.classList.toggle('up', up); sh.classList.toggle('down', !up);
+    $('#fbTitle use').setAttribute('href', up ? '#i-plus' : '#i-minus');
+    $('#fbTitleTxt').textContent = up ? 'Qu’est-ce qui t’a plu ?' : 'Qu’est-ce qui cloche ?';
+    $('#fbCard').textContent = '« ' + c.title + ' » · ' + (LV[c.level] || c.level) + ' · ' + topicName(c);
+    const chosen = new Set(e.chips || []);
+    $('#fbChips').innerHTML = P.feedback.chips[up ? 'up' : 'down'].map((x) =>
+      '<button class="chip" type="button" data-chip="' + esc(x) + '" aria-pressed="' + chosen.has(x) + '">' + esc(x) + '</button>').join('');
+    $('#fbText').value = e.text || '';
+    $('#fbText').placeholder = up ? 'Ex. : j’adore les coulisses des créations' : 'Ex. : ces bases-là, je les connais déjà';
+    fbLabel();
+    $('#fbBg').hidden = false; sh.hidden = false; sh.scrollTop = 0; placeSheet();
+    try { history.pushState({ fb: 1 }, ''); } catch (err) { /* historique indisponible */ }
+    sh.focus({ preventScroll: true });
+  }
+  function hideFb() {
+    $('#fbSheet').hidden = true; $('#fbBg').hidden = true;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    if (history.state && history.state.fb) { try { history.back(); } catch (err) { /* rien */ } }
+  }
+  async function closeFb() {
+    if (!fbCur) return;
+    const cur = fbCur; fbCur = null;
+    const st = fbState();
+    hideFb();
+    const e = await P.feedback.note(cur.c.id, st);
+    toast(voteMsg(cur.c, cur.vote) + (e && (e.chips.length || e.text) ? ' · avis noté' : ''));
+    if (cur.vote < 0 && cur.host && cur.host.classList.contains('card') && cur.host.isConnected) goNext(cur.host);
+  }
+  $('#fbChips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-chip]'); if (!b) return;
+    b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); fbLabel();
+  });
+  $('#fbText').addEventListener('input', fbLabel);
+  $('#fbText').addEventListener('focus', () => setTimeout(placeSheet, 300));
+  $('#fbOk').addEventListener('click', closeFb);
+  $('#fbBg').addEventListener('click', closeFb);
+  $('#fbUndo').addEventListener('click', async () => {
+    if (!fbCur) return;
+    const cur = fbCur; fbCur = null;
+    hideFb();
+    await P.feedback.remove(cur.c.id); votes.delete(cur.c.id); markVote(cur.c.id);
+    await P.nudge(cur.c, -cur.vote * NUDGE);
+    toast('Avis retiré');
+  });
+  // geste « retour » d'Android : ferme la fenêtre au lieu de quitter la page
+  window.addEventListener('popstate', () => { if (fbCur) closeFb(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && fbCur) closeFb(); });
+
   function goNext(host) { const n = host && host.nextElementSibling; if (n) n.scrollIntoView({ behavior: 'smooth' }); }
   document.addEventListener('click', async (ev) => {
     const cta = ev.target.closest('[data-cta]');
@@ -647,8 +772,8 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
     if (act === 'save') toggleSave(c, host);
     else if (act === 'speak') speak(c);
     else if (act === 'share') share(c);
-    else if (act === 'more') { await P.nudge(c, 0.35); P.rabbitFrom(c); toast('Plus de « ' + topicName(c) + ' » à venir'); }
-    else if (act === 'less') { await P.nudge(c, -0.35); toast('Moins de « ' + topicName(c) + ' »'); if (host.classList.contains('card')) goNext(host); }
+    else if (act === 'more') onVote(c, host, 1);
+    else if (act === 'less') onVote(c, host, -1);
   });
   document.addEventListener('dblclick', (ev) => {
     const host = ev.target.closest('.card[data-id]');
@@ -741,11 +866,14 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
       const subs = t.subs || [];
       const nOn = subs.filter((s) => !offSub.has(t.id + '/' + s.id)).length;
       const w = W.t[t.id] == null ? 1 : W.t[t.id];
-      const info = nOn + '/' + subs.length + ' sous-thèmes' + (kept[t.id] ? ' · ' + kept[t.id] + ' gardée' + (kept[t.id] > 1 ? 's' : '') : '') + (w > 1.15 ? ' · plus souvent' : w < 0.85 ? ' · moins souvent' : '');
+      const ex = P.expertiseOf(S, t.id);
+      const info = nOn + '/' + subs.length + ' sous-thèmes' + (ex !== 'curieux' ? ' · niveau ' + P.EXPERTISE[ex].toLowerCase() : '') + (kept[t.id] ? ' · ' + kept[t.id] + ' gardée' + (kept[t.id] > 1 ? 's' : '') : '') + (w > 1.15 ? ' · plus souvent' : w < 0.85 ? ' · moins souvent' : '');
       return '<div class="theme" data-theme="' + esc(t.id) + '" style="--c:' + esc(t.color) + '">' +
         '<div class="th-head"><button class="th-name" type="button" aria-expanded="false"><span class="th-sw"></span><span><b>' + esc(t.name) + '</b><small>' + esc(info) + '</small></span></button>' +
         '<label class="switch" style="min-height:44px"><span class="sr">Activer ' + esc(t.name) + '</span><input type="checkbox" data-toggle-theme="' + esc(t.id) + '"' + (off.has(t.id) ? '' : ' checked') + '></label></div>' +
-        '<div class="th-subs" hidden>' + subs.map((s) => '<button class="chip" type="button" data-sub="' + esc(t.id + '/' + s.id) + '" aria-pressed="' + !offSub.has(t.id + '/' + s.id) + '">' + esc(s.name) + '</button>').join('') +
+        '<div class="th-subs" hidden><div class="th-lvl"><span class="small muted">Mon niveau</span><div class="seg" role="group" aria-label="Mon niveau en ' + esc(t.name) + '">' +
+          Object.keys(P.EXPERTISE).map((k) => '<button type="button" data-exp-theme="' + esc(t.id) + '" data-exp-level="' + k + '" aria-pressed="' + (ex === k) + '">' + P.EXPERTISE[k] + '</button>').join('') + '</div></div>' +
+          subs.map((s) => '<button class="chip" type="button" data-sub="' + esc(t.id + '/' + s.id) + '" aria-pressed="' + !offSub.has(t.id + '/' + s.id) + '">' + esc(s.name) + '</button>').join('') +
         (Math.abs(w - 1) > 0.15 ? '<button class="btn sm" type="button" data-reset-w="' + esc(t.id) + '">Remettre le dosage à zéro</button>' : '') +
         (t.custom ? '<button class="btn sm danger" type="button" data-del-theme="' + esc(t.id) + '">Supprimer ce thème</button>' : '') +
         '</div></div>';
@@ -758,6 +886,17 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
   $('#themeList').addEventListener('click', async (e) => {
     const name = e.target.closest('.th-name');
     if (name) { const subs = name.closest('.theme').querySelector('.th-subs'); subs.hidden = !subs.hidden; name.setAttribute('aria-expanded', subs.hidden ? 'false' : 'true'); return; }
+    const xb = e.target.closest('[data-exp-theme]');
+    if (xb) {
+      const id = xb.dataset.expTheme, lv = xb.dataset.expLevel;
+      S = await P.saveSettings({ expertise: { [id]: lv } });
+      $$('[data-exp-theme="' + cssId(id) + '"]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.expLevel === lv ? 'true' : 'false'));
+      const t = themes().find((x) => x.id === id);
+      const small = xb.closest('.theme').querySelector('.th-name small');
+      if (small) small.textContent = small.textContent.replace(/ · niveau (débutant|expert)/, '').replace(/^(\d+\/\d+ sous-thèmes)/, '$1' + (lv !== 'curieux' ? ' · niveau ' + P.EXPERTISE[lv].toLowerCase() : ''));
+      toast('Niveau « ' + P.EXPERTISE[lv] + ' » pour ' + (t ? t.name : 'ce thème') + ' : les prochaines cartes en tiendront compte');
+      return;
+    }
     const chip = e.target.closest('[data-sub]');
     if (chip) {
       const k = chip.dataset.sub; const set = new Set(S.subsOff || []);
@@ -853,12 +992,44 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
     renderMix();
     $('#eco').checked = !!S.eco; $('#enFb').checked = !!S.englishFallback; $('#bgFill').checked = !!S.bgRefill;
     $('#buffer').value = S.buffer; $('#bufferOut').textContent = S.buffer + ' cartes';
+    $('#fbUse').checked = S.useFeedback !== false; $('#fbAsk').checked = S.askComment !== false; renderFbStats();
     renderQuota(); renderLog();
     const f = await P.kvGet('fatal');
     if (f && f.key === S.apiKey) setMsg('#keyMsg', (f.kind === 'region' ? 'Accès refusé depuis cette région : ' : 'Clé refusée : ') + f.message, 'err');
     const st = await P.stats();
     $('#about').textContent = 'Pépites ' + P.VERSION + ' · ' + st.total + ' cartes, dont ' + st.saved + ' gardées · ' + st.today + ' créées aujourd’hui · ' + st.unread + ' en réserve.';
   }
+  // ------------------------------------------------------------ réglages : mes retours
+  async function renderFbStats() {
+    const st = await P.feedback.stats();
+    $('#fbStats').textContent = st.total
+      ? st.total + ' avis (' + st.up + ' + / ' + st.down + ' −), dont ' + st.commented + ' avec motif ou commentaire · ' + st.fresh + ' nouveau' + (st.fresh > 1 ? 'x' : '') + ' depuis ta dernière copie.'
+      : 'Aucun avis pour l’instant : touche « Plus de ça » ou « Moins » sous une carte.';
+    $('#fbCopyNew').disabled = !st.fresh; $('#fbCopyAll').disabled = !st.total; $('#fbClear').disabled = !st.total;
+    $('#fbCopyNew').textContent = 'Copier les nouveaux' + (st.fresh ? ' (' + st.fresh + ')' : '');
+  }
+  $('#fbCopyNew').onclick = async () => {
+    if (await copy(await P.feedback.exportText({ onlyNew: true }), 'Retours copiés : colle-les dans ta conversation avec Claude')) { await P.feedback.markExported(); renderFbStats(); }
+  };
+  $('#fbCopyAll').onclick = async () => {
+    if (await copy(await P.feedback.exportText(), 'Tous tes retours sont copiés')) { await P.feedback.markExported(); renderFbStats(); }
+  };
+  let clearArm = 0;
+  $('#fbClear').onclick = async () => {
+    const b = $('#fbClear');
+    if (Date.now() - clearArm > 5000) {
+      clearArm = Date.now(); b.textContent = 'Confirmer : tout effacer';
+      setTimeout(() => { if (clearArm && Date.now() - clearArm >= 5000) b.textContent = 'Effacer mes retours'; }, 5100);
+      return;
+    }
+    clearArm = 0; b.textContent = 'Effacer mes retours';
+    await P.feedback.clear(); votes.clear();
+    $$('[data-act="more"],[data-act="less"]').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+    toast('Retours effacés'); renderFbStats();
+  };
+  $('#fbUse').onchange = async (e) => { S = await P.saveSettings({ useFeedback: e.target.checked }); toast(e.target.checked ? 'Tes retours guideront l’IA' : 'Tes retours ne sont plus envoyés à l’IA'); };
+  $('#fbAsk').onchange = async (e) => { S = await P.saveSettings({ askComment: e.target.checked }); };
+
   $('#keyShow').onclick = () => { const k = $('#key'); k.type = k.type === 'password' ? 'text' : 'password'; $('#keyShow').textContent = k.type === 'password' ? 'Voir' : 'Masquer'; };
   $('#keyTest').onclick = async () => {
     const key = $('#key').value.replace(/\s+/g, '');
@@ -932,7 +1103,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
 
   // ------------------------------------------------------------ clavier (ordinateur)
   document.addEventListener('keydown', (e) => {
-    if (e.target.closest && e.target.closest('input,textarea,select')) return;
+    if (fbCur || (e.target.closest && e.target.closest('input,textarea,select'))) return;
     const viewer = !$('#viewer').hidden;
     if (!viewer && current() !== 'fil') return;
     const sc = viewer ? $('#vfeed') : feed;
@@ -979,6 +1150,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--accent)}
     levelLabel();
     route();
     await maybeWelcome();
+    await loadVotes();
     await fillFeed(6);
     renderDot();
     setupSW();
